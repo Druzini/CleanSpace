@@ -45,8 +45,9 @@ final class DockController {
         guard isVisible, revealed, let screen = NSScreen.screens.first else { return nil }
         let style = state.styles.active
         let headroom = DockLayout.headroom(style.dockShape, iconSize: state.dock.iconSize, magnify: state.dock.magnify)
-        return CGRect(x: screen.frame.midX - contentSize.width / 2, y: screen.frame.minY + bottomInset(style.dockShape),
-                      width: contentSize.width, height: contentSize.height - headroom)
+        let width = floor(contentSize.width)   // same rounding as position(animated:)
+        return CGRect(x: round(screen.frame.midX - width / 2), y: screen.frame.minY + bottomInset(style.dockShape),
+                      width: width, height: floor(contentSize.height) - headroom)
     }
 
     /// Top edge of the Dock bar, so the style picker can sit right above it.
@@ -182,8 +183,12 @@ final class DockController {
         guard let panel, let screen = NSScreen.screens.first else { return }
         let shape = state.styles.active.dockShape
         let y = revealed ? screen.frame.minY + bottomInset(shape) : screen.frame.minY - contentSize.height + 3
-        let frame = NSRect(x: screen.frame.midX - contentSize.width / 2, y: y,
-                           width: contentSize.width, height: contentSize.height).integral
+        // Round the size *down*: the SwiftUI content won't let the window grow past
+        // its fractional size, and AppKit then shrinks it from the bottom, lifting the
+        // Dock a point off the screen edge.
+        let size = CGSize(width: floor(contentSize.width), height: floor(contentSize.height))
+        let frame = NSRect(x: round(screen.frame.midX - size.width / 2), y: round(y),
+                           width: size.width, height: size.height)
         if animated {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = 0.22
@@ -192,6 +197,9 @@ final class DockController {
             }
         } else {
             panel.setFrame(frame, display: true)
+        }
+        if !animated, panel.frame.minY != frame.minY {   // never leave a gap under the Dock
+            panel.setFrameOrigin(NSPoint(x: frame.minX, y: frame.minY))
         }
     }
 }
