@@ -100,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var drawer: AppDrawerController?
     private var picker: StylePickerController?
     private var commandBar: CommandBarController?
+    private let dockSpace = DockSpaceKeeper()
     private let setup = SetupWindowController()
     private let settingsWindow = SettingsWindowController()
     private var styleEdits: AnyCancellable?
@@ -118,6 +119,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let dock = DockController(state: state)
         self.dock = dock
+        dockSpace.reservedHeight = { [weak dock] in dock?.reservedHeight }
+        dock.onLayoutChange = { [weak self] in self?.dockSpace.scheduleCheck() }
         drawer = AppDrawerController(state: state)
         let picker = StylePickerController(state: state)
         picker.anchorY = { [weak dock] in dock?.barTop ?? 120 }
@@ -167,7 +170,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func syncDock() {
-        state.takeover.showsCustomDock ? dock?.show() : dock?.hide()
+        if state.takeover.showsCustomDock {
+            dock?.show()
+            keepWindowsAboveDock()
+        } else {
+            dock?.hide()
+        }
+    }
+
+    /// Windows stretched to full height would hide under the Dock; trimming them
+    /// needs Accessibility, which macOS asks for once.
+    private func keepWindowsAboveDock() {
+        let asked = "dockSpace.askedForAccess"
+        if !AXIsProcessTrusted() && !AppEnvironment.defaults.bool(forKey: asked) {
+            AppEnvironment.defaults.set(true, forKey: asked)
+            WindowManager.requestAccess()
+        }
+        dockSpace.start()
     }
 
     private func showSetup() {

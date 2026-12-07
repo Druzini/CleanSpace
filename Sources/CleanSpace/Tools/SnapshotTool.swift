@@ -62,19 +62,22 @@ enum SnapshotTool {
                     print("✓ picker")
                 }
                 // Command bar: empty (suggestions) and with a query, over the active wallpaper.
-                for (name, query) in [("command", ""), ("command-search", "sp")] {
+                for (name, query) in [("command", ""), ("command-search", "sp"), ("command-files", "roadmap")] {
                     let model = CommandBarModel()
                     model.sources = CommandSources(apps: AppCatalog.scan(), styles: state.styles.styles,
                                                    activeStyleID: state.styles.activeID,
                                                    suggested: state.dock.pinnedItems.map(\.path))
                     model.query = query
+                    RunLoop.main.run(until: Date().addingTimeInterval(query.isEmpty ? 0 : 1.5))  // Spotlight
                     let style = state.styles.active
+                    let panel = CGSize(width: CommandBarView.width, height: model.preferredHeight)
                     let view = ZStack {
                         WallpaperView(style: style)
                         Color.black.opacity(0.25)   // stands in for the blur the real panel has
                         CommandBarView(model: model, run: { _ in }, close: {})
+                            .frame(width: panel.width, height: panel.height)
                     }.injecting(state)
-                    if let rep = render(view, size: CGSize(width: 900, height: 600), wait: 0.4) {
+                    if let rep = render(view, size: CGSize(width: panel.width + 120, height: panel.height + 120), wait: 0.4) {
                         write(rep, to: options.out.appendingPathComponent("\(name).png"))
                         print("✓ \(name)")
                     }

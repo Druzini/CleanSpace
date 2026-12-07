@@ -109,3 +109,39 @@ struct EdgeBubbleTests {
         #expect(path.contains(CGPoint(x: 200, y: 30)))
     }
 }
+
+struct DockSpaceTests {
+    let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+
+    @Test func maximizedWindowStopsAtTheDock() {
+        let window = CGRect(x: 0, y: 25, width: 1728, height: 1092)
+        #expect(DockSpace.fitted(window, screen: screen, reserved: 80) == CGRect(x: 0, y: 25, width: 1728, height: 1012))
+    }
+
+    @Test func windowsAboveTheDockOrPlacedByHandAreLeftAlone() {
+        #expect(DockSpace.fitted(CGRect(x: 100, y: 100, width: 800, height: 600), screen: screen, reserved: 80) == nil)
+        // Dragged partly behind the Dock, but not reaching the bottom edge: the user's choice.
+        #expect(DockSpace.fitted(CGRect(x: 100, y: 500, width: 800, height: 580), screen: screen, reserved: 80) == nil)
+        // Auto-hiding Dock reserves nothing.
+        #expect(DockSpace.fitted(CGRect(x: 0, y: 25, width: 1728, height: 1092), screen: screen, reserved: 0) == nil)
+        // A small window sitting at the bottom would become useless if trimmed.
+        #expect(DockSpace.fitted(CGRect(x: 0, y: 960, width: 400, height: 157), screen: screen, reserved: 80) == nil)
+    }
+}
+
+struct FileResultsTests {
+    @Test func filesSitBetweenResultsAndWeb() {
+        var src = CommandSources()
+        src.apps = [AppEntry(path: "/A/Pages.app", name: "Pages", category: "Productivity")]
+        src.files = ["/Users/me/Documents/Pages notes.txt"]
+        let titles = CommandSearch.results(for: "pages", in: src).map(\.title)
+        #expect(titles == ["Results", "Files", "Web"])
+    }
+
+    @Test func noisyPathsAreSkipped() {
+        #expect(FileSearcher.isUseful("/Users/me/Documents/Plan.pdf"))
+        #expect(!FileSearcher.isUseful("/Users/me/Library/Caches/x.db"))
+        #expect(!FileSearcher.isUseful("/Users/me/.config/x"))
+        #expect(!FileSearcher.isUseful("/Users/me/code/app/node_modules/a/b.js"))
+    }
+}

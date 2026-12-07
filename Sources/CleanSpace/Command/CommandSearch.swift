@@ -76,6 +76,8 @@ struct CommandSources {
     var usage: (String) -> Int = { _ in 0 }
     /// Apps to suggest before anything is typed (most used in this style, or its Dock).
     var suggested: [String] = []
+    /// Files Spotlight found for the current query (arrives a moment after typing).
+    var files: [String] = []
 }
 
 /// Ranking and result building. Pure, so it's unit-tested.
@@ -149,6 +151,9 @@ enum CommandSearch {
         let floor = (sorted.first?.1 ?? 0) >= 700 ? 400 : 0
         let top = sorted.filter { $0.1 >= floor }.prefix(maxResults).map(\.0)
         var sections = [CommandSection(title: "Results", items: Array(top))].filter { !$0.items.isEmpty }
+        if !src.files.isEmpty {
+            sections.append(CommandSection(title: "Files", items: src.files.map(fileItem)))
+        }
         sections.append(CommandSection(title: "Web", items: webItems(query)))
         return sections
     }
@@ -182,6 +187,14 @@ enum CommandSearch {
 
     private static func appItem(path: String, name: String, subtitle: String) -> CommandItem {
         CommandItem(id: "app:\(path)", title: name, subtitle: subtitle, icon: .app(path), action: .openApp(path))
+    }
+
+    private static func fileItem(_ path: String) -> CommandItem {
+        let url = URL(fileURLWithPath: path)
+        let folder = url.deletingLastPathComponent().path
+            .replacingOccurrences(of: FileManager.default.homeDirectoryForCurrentUser.path, with: "~")
+        return CommandItem(id: "file:\(path)", title: url.lastPathComponent, subtitle: folder,
+                           icon: .app(path), action: .openURL(url))
     }
 
     private static func styleItem(_ style: Style) -> CommandItem {

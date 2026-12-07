@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// The command bar: a centered search panel opened with the global shortcut
@@ -10,9 +11,36 @@ final class CommandBarController {
     private var panel: CommandPanel?
     private var resignObserver: NSObjectProtocol?
     private let model = CommandBarModel()
+    private var heightWatch: AnyCancellable?
 
     init(state: AppState) {
         self.state = state
+        // The panel grows with the results, keeping its top edge in place (like Spotlight).
+        heightWatch = model.$sections.sink { [weak self] _ in
+            DispatchQueue.main.async { self?.resize(animated: true) }
+        }
+    }
+
+    /// Top edge of the panel: about a quarter of the way down the screen.
+    private var topY: CGFloat {
+        guard let screen = NSScreen.screens.first else { return 600 }
+        return screen.frame.maxY - screen.frame.height * 0.24
+    }
+
+    private func resize(animated: Bool) {
+        guard let panel, let screen = NSScreen.screens.first else { return }
+        let height = model.preferredHeight
+        let frame = CGRect(x: screen.frame.midX - CommandBarView.width / 2, y: topY - height,
+                           width: CommandBarView.width, height: height).integral
+        guard frame != panel.frame else { return }
+        if animated && panel.isVisible {
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0.12
+                panel.animator().setFrame(frame, display: true)
+            }
+        } else {
+            panel.setFrame(frame, display: false)
+        }
     }
 
     var isVisible: Bool { panel?.isVisible == true }
@@ -30,12 +58,7 @@ final class CommandBarController {
             .injecting(state))
         host.sizingOptions = []
         panel.contentView = host
-        if let screen = NSScreen.screens.first {
-            let size = CGSize(width: CommandBarView.width, height: CommandBarView.height)
-            let origin = CGPoint(x: screen.frame.midX - size.width / 2,
-                                 y: screen.frame.minY + screen.frame.height * 0.62 - size.height / 2)
-            panel.setFrame(CGRect(origin: origin, size: size).integral, display: false)
-        }
+        resize(animated: false)
         panel.alphaValue = 0
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
@@ -44,6 +67,7 @@ final class CommandBarController {
 
     func hide() {
         guard let panel, panel.isVisible else { return }
+        model.files.stop()
         panel.orderOut(nil)
     }
 
@@ -108,16 +132,42 @@ private final class CommandPanel: NSPanel {
 
 @MainActor
 final class CommandBarModel: ObservableObject {
-    @Published var query = "" { didSet { refresh() } }
+    @Published var query = "" {
+        didSet {
+            sources.files = []
+            refresh()
+            files.search(query)
+        }
+    }
     @Published private(set) var sections: [CommandSection] = []
     @Published var selection = 0
     var sources = CommandSources()
+    let files = FileSearcher()
+
+    init() {
+        files.onResults = { [weak self] paths in
+            guard let self else { return }
+            // Keep the highlight only where the user moved it; otherwise the top result wins.
+            let selectedID = self.selection == 0 ? nil : self.selected?.id
+            self.sources.files = paths
+            self.sections = CommandSearch.results(for: self.query, in: self.sources)
+            self.selection = selectedID.flatMap { id in self.items.firstIndex { $0.id == id } } ?? 0
+        }
+    }
 
     var items: [CommandItem] { sections.flatMap(\.items) }
 
     func refresh() {
         sections = CommandSearch.results(for: query, in: sources)
         selection = 0
+    }
+
+    /// Panel height for the current results: field + rows + footer, capped.
+    var preferredHeight: CGFloat {
+        let rows = CGFloat(items.count) * CommandBarView.rowHeight
+        let headers = CGFloat(sections.count) * CommandBarView.sectionHeaderHeight
+        let list = sections.isEmpty ? 0 : min(rows + headers + 16, CommandBarView.maxListHeight)
+        return CommandBarView.fieldHeight + list + CommandBarView.footerHeight + 2
     }
 
     func move(_ delta: Int) {
@@ -130,8 +180,12 @@ final class CommandBarModel: ObservableObject {
 }
 
 struct CommandBarView: View {
-    static let width: CGFloat = 640
-    static let height: CGFloat = 460
+    static let width: CGFloat = 680
+    static let fieldHeight: CGFloat = 64
+    static let footerHeight: CGFloat = 34
+    static let rowHeight: CGFloat = 44
+    static let sectionHeaderHeight: CGFloat = 28
+    static let maxListHeight: CGFloat = 440
 
     @ObservedObject var model: CommandBarModel
     let run: (CommandAction) -> Void
@@ -141,11 +195,11 @@ struct CommandBarView: View {
 
     var body: some View {
         let style = styles.active
-        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         VStack(spacing: 0) {
             HStack(spacing: 12) {
                 Image(systemName: "magnifyingglass").font(.title2).foregroundStyle(.secondary)
-                TextField("Search apps, Styles, actions or the web", text: $model.query)
+                TextField("Search apps, files, Styles or the web", text: $model.query)
                     .textFieldStyle(.plain)
                     .font(.system(size: 22, weight: .regular))
                     .focused($focused)
@@ -155,20 +209,19 @@ struct CommandBarView: View {
                     .onKeyPress(.escape) { close(); return .handled }
             }
             .padding(.horizontal, 20)
-            .frame(height: 64)
+            .frame(height: Self.fieldHeight)
 
             Divider().opacity(0.5)
 
             ScrollViewReader { proxy in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 0) {
                         ForEach(model.sections) { section in
                             Text(section.title)
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(.secondary)
                                 .padding(.horizontal, 12)
-                                .padding(.top, 10)
-                                .padding(.bottom, 2)
+                                .frame(height: CommandBarView.sectionHeaderHeight, alignment: .bottomLeading)
                             ForEach(section.items) { item in
                                 let index = model.items.firstIndex(of: item) ?? 0
                                 CommandRow(item: item, selected: index == model.selection)
@@ -195,9 +248,10 @@ struct CommandBarView: View {
             }
             .font(.caption)
             .padding(.horizontal, 16)
-            .frame(height: 34)
+            .frame(height: Self.footerHeight)
         }
-        .frame(width: Self.width, height: Self.height)
+        .frame(width: Self.width)
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(VisualEffect(material: LookTokens(style: style).isLightSurface ? .popover : .hudWindow))
         .clipShape(shape)
         .overlay(shape.strokeBorder(.white.opacity(0.15)))
@@ -231,7 +285,7 @@ private struct CommandRow: View {
             if selected { Image(systemName: "return").font(.caption).foregroundStyle(.secondary) }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .frame(height: CommandBarView.rowHeight - 2)
         .background(selected ? Color.accentColor.opacity(0.28) : .clear, in: RoundedRectangle(cornerRadius: 10))
         .contentShape(Rectangle())
     }

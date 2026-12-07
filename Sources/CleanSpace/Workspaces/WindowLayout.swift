@@ -117,7 +117,7 @@ enum WindowManager {
 
     // MARK: AX helpers
 
-    private static func windows(pid: pid_t) -> [AXUIElement] {
+    static func windows(pid: pid_t) -> [AXUIElement] {
         let app = AXUIElementCreateApplication(pid)
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
@@ -128,7 +128,7 @@ enum WindowManager {
         }
     }
 
-    private static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
+    static func attribute(_ element: AXUIElement, _ name: String) -> CFTypeRef? {
         var value: CFTypeRef?
         return AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success ? value : nil
     }
@@ -137,7 +137,7 @@ enum WindowManager {
         attribute(window, kAXTitleAttribute) as? String
     }
 
-    private static func frame(of window: AXUIElement) -> CGRect? {
+    static func frame(of window: AXUIElement) -> CGRect? {
         guard let posRef = attribute(window, kAXPositionAttribute),
               let sizeRef = attribute(window, kAXSizeAttribute),
               CFGetTypeID(posRef) == AXValueGetTypeID(), CFGetTypeID(sizeRef) == AXValueGetTypeID()

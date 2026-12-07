@@ -72,7 +72,7 @@ final class DockModel: ObservableObject {
     let usage = AppUsage()
 
     init() {
-        defaults.register(defaults: [Keys.size: 52.0, Keys.magnify: true])
+        defaults.register(defaults: [Keys.size: 58.0, Keys.magnify: true])
         iconSize = defaults.double(forKey: Keys.size)
         magnify = defaults.bool(forKey: Keys.magnify)
         basePinned = defaults.stringArray(forKey: Keys.pinned) ?? DockOrdering.systemDockApps()

@@ -23,6 +23,18 @@ final class DockController {
         }
     }
 
+    /// Called when the bar's size or mode changes (so windows can make room).
+    var onLayoutChange: () -> Void = {}
+
+    /// Space to keep clear for the bar at the bottom of the main display, or nil
+    /// when it's hidden or auto-hides (then windows may use the full height).
+    var reservedHeight: CGFloat? {
+        let style = state.styles.active
+        guard isVisible, style.dockShape != .autoHide else { return nil }
+        let headroom = DockLayout.headroom(style.dockShape, iconSize: state.dock.iconSize, magnify: state.dock.magnify)
+        return bottomInset(style.dockShape) + contentSize.height - headroom
+    }
+
     /// Top edge of the Dock bar, so the style picker can sit right above it.
     var barTop: CGFloat {
         guard let screen = NSScreen.screens.first else { return 120 }
@@ -73,6 +85,7 @@ final class DockController {
     private func setRevealed(_ value: Bool) {
         revealed = value
         position(animated: true)
+        onLayoutChange()
     }
 
     // Auto-hide: poll the pointer (cheap, and needs no permissions).
@@ -114,6 +127,7 @@ final class DockController {
         let host = NSHostingView(rootView: DockView { [weak self] size in
             self?.contentSize = size
             self?.position(animated: false)
+            self?.onLayoutChange()
         }.injecting(state))
         host.sizingOptions = []
         panel.contentView = host
@@ -185,46 +199,43 @@ enum DockLayout {
         }
     }
 
-    /// Edge bars use slightly smaller icons than the floating Dock (like a taskbar).
-    static func edgeIcon(_ iconSize: Double) -> CGFloat { (iconSize * 0.8).rounded() }
+    /// Edge bars use the full icon size.
+    static func edgeIcon(_ iconSize: Double) -> CGFloat { CGFloat(iconSize).rounded() }
 }
 
 /// The Dock that grows out of the bottom edge of the screen: flush with the
 /// edge, rounded on top, with flared corners where it meets the edge.
 ///
-///  [⌕ Search  ☁ 18°] | Finder · pinned apps | open apps | Styles · All Apps | [🔋 23:40]
+///  [⌕] | Finder · this Style's apps · Styles · All Apps | other open apps (smaller) | [🔋 23:40]
 private struct EdgeBar: View {
     let style: Style
     @EnvironmentObject private var dock: DockModel
-    @EnvironmentObject private var home: HomeStore
 
     var body: some View {
         let icon = DockLayout.edgeIcon(dock.iconSize)
-        let shape = EdgeBubble(radius: 20, flare: EdgeBubble.flareSize)
+        let others = dock.runningItems
+        let shape = EdgeBubble(radius: 22, flare: EdgeBubble.flareSize)
         HStack(alignment: .center, spacing: 0) {
-            HStack(spacing: 12) {
-                CommandButton()
-                TaskbarWeather(city: home.weatherCity)
-            }
-            .padding(.trailing, 16)
-
-            HStack(alignment: .bottom, spacing: 6) {
+            HStack(alignment: .bottom, spacing: 8) {
+                SearchButton(size: icon, magnify: dock.magnify)
+                DockSeparator(height: icon)
                 ForEach(dock.pinnedItems) { DockIcon(item: $0, size: icon, magnify: dock.magnify) }
-                if !dock.runningItems.isEmpty {
-                    DockSeparator(height: icon)
-                    ForEach(dock.runningItems) { DockIcon(item: $0, size: icon, magnify: dock.magnify) }
-                }
                 DockSeparator(height: icon)
                 StylesButton(size: icon, magnify: dock.magnify)
                 DrawerButton(size: icon, magnify: dock.magnify)
+            }
+
+            if !others.isEmpty {
+                OtherAppsGroup(items: others, size: (icon * 0.72).rounded(), magnify: dock.magnify)
+                    .padding(.leading, 14)
             }
 
             TaskbarTray()
                 .padding(.leading, 18)
         }
         .padding(.horizontal, 18)
-        .padding(.top, 8)
-        .padding(.bottom, 4)
+        .padding(.top, 10)
+        .padding(.bottom, 5)
         .padding(.horizontal, EdgeBubble.flareSize)
         .background(DockSurface(style: style, shape: shape))
         .dropDestination(for: URL.self) { urls, _ in
@@ -234,27 +245,52 @@ private struct EdgeBar: View {
     }
 }
 
-/// Search pill that opens the command bar.
-private struct CommandButton: View {
-    @EnvironmentObject private var state: AppState
-    @State private var hovering = false
+/// Open apps that aren't part of this Style: smaller, in their own tray, so
+/// the Style's apps stay the focus. Past `limit`, the rest go in a "+N" menu.
+private struct OtherAppsGroup: View {
+    let items: [DockItem]
+    let size: CGFloat
+    let magnify: Bool
+    static let limit = 6
+    @EnvironmentObject private var dock: DockModel
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
-            Text("Search").foregroundStyle(.secondary)
-            Text(HotKeyChoice.current.label)
-                .font(.caption2.weight(.medium))
-                .foregroundStyle(.tertiary)
+        HStack(alignment: .bottom, spacing: 5) {
+            ForEach(items.prefix(Self.limit)) { DockIcon(item: $0, size: size, magnify: magnify) }
+            if items.count > Self.limit {
+                Menu {
+                    ForEach(items.dropFirst(Self.limit)) { item in
+                        Button { dock.open(item.path) } label: {
+                            Label { Text(item.name) } icon: { Image(nsImage: NSWorkspace.shared.icon(forFile: item.path)) }
+                        }
+                    }
+                } label: {
+                    Text("+\(items.count - Self.limit)").font(.caption.weight(.semibold))
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .frame(height: size)
+                .padding(.bottom, 6)
+            }
         }
-        .font(.callout)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .background(.primary.opacity(hovering ? 0.14 : 0.08), in: Capsule())
-        .contentShape(Capsule())
-        .onHover { hovering = $0 }
-        .onTapGesture { state.openCommandBar() }
-        .help("Search apps, styles and actions")
+        .padding(.horizontal, 8)
+        .padding(.top, 5)
+        .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .help("Open apps that aren't in this Style")
+    }
+}
+
+/// Opens the command bar.
+private struct SearchButton: View {
+    let size: CGFloat
+    let magnify: Bool
+    @EnvironmentObject private var state: AppState
+
+    var body: some View {
+        DockActionButton(symbol: "magnifyingglass", colors: [Color(white: 0.55), Color(white: 0.35)],
+                         size: size, magnify: magnify,
+                         help: "Search apps, files and the web (\(HotKeyChoice.current.label))") { state.openCommandBar() }
     }
 }
 
