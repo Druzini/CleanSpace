@@ -160,28 +160,24 @@ final class AppMenuModel: ObservableObject {
     }
 }
 
-/// Compact, menu-like look: a small square-cornered tile in system colors, rows
-/// of menu items like a native menu laid out sideways.
+/// Compact, menu-like look: the strip fills its whole corner (screen edge to
+/// Dock, window bottom to screen bottom) and every option sits in its own cell
+/// with hairline borders between them.
 enum StripLook {
-    static let corner: CGFloat = 7
-    static let rowHeight: CGFloat = 20
-    static let gap: CGFloat = 2
-    static let margin: CGFloat = 3
-    static let padding: CGFloat = 3
+    static let line = Color(nsColor: .separatorColor)
+    static let itemWidth: CGFloat = 190
+    static let maxRows = 3
+    static let minRowHeight: CGFloat = 22
 }
 
 struct StripTile<Content: View>: View {
     @ViewBuilder var content: Content
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: StripLook.corner, style: .continuous)
         content
-            .padding(.horizontal, 6)
-            .padding(.vertical, StripLook.padding)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(VisualEffect(material: .menu).clipShape(shape))
-            .overlay(shape.strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
-            .clipShape(shape)
-            .padding(StripLook.margin)
+            .background(VisualEffect(material: .menu))
+            .overlay(alignment: .top) { Rectangle().fill(StripLook.line).frame(height: 1) }
+            .clipped()
     }
 }
 
@@ -192,25 +188,22 @@ struct AppMenuStripView: View {
 
     @State private var leaveTask: Task<Void, Never>?
 
-    /// Rows of items that fit in the tile.
-    private var rows: Int {
-        let usable = height - (StripLook.margin + StripLook.padding) * 2
-        return max(1, Int((usable + StripLook.gap) / (StripLook.rowHeight + StripLook.gap)))
-    }
+    /// As many rows as fit, up to three, sharing the full height.
+    private var rows: Int { max(1, min(StripLook.maxRows, Int(height / StripLook.minRowHeight))) }
+    private var rowHeight: CGFloat { floor(height / CGFloat(rows)) }
 
     var body: some View {
         StripTile {
             if model.path.isEmpty {
                 titles
             } else {
-                HStack(alignment: .top, spacing: 4) {
+                HStack(spacing: 0) {
                     breadcrumb
-                    Divider().padding(.vertical, 2)
+                    CellLine(vertical: true)
                     ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHGrid(rows: Array(repeating: GridItem(.fixed(StripLook.rowHeight), spacing: StripLook.gap, alignment: .leading), count: rows),
-                                  alignment: .top, spacing: 6) {
+                        LazyHGrid(rows: Array(repeating: GridItem(.fixed(rowHeight), spacing: 0), count: rows), spacing: 0) {
                             ForEach(model.items) { item in
-                                MenuRow(item: item) { model.select(item) }
+                                MenuCell(item: item, height: rowHeight) { model.select(item) }
                             }
                         }
                     }
@@ -234,72 +227,84 @@ struct AppMenuStripView: View {
         }
     }
 
-    /// The menu bar, sideways: app icon and the menu titles.
+    /// The menu bar, sideways: the app, then one full-height cell per menu title.
     private var titles: some View {
-        HStack(spacing: 1) {
+        HStack(spacing: 0) {
             if let icon = model.appIcon {
-                Image(nsImage: icon).resizable().frame(width: 16, height: 16).padding(.horizontal, 3)
+                Image(nsImage: icon).resizable().frame(width: 20, height: 20)
+                    .frame(width: 40).frame(maxHeight: .infinity)
                     .help(model.appName)
+                CellLine(vertical: true)
             }
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 1) {
+                HStack(spacing: 0) {
                     ForEach(model.topLevel) { item in
-                        TitleButton(title: item.title, bold: item.id == model.topLevel.first?.id) { model.select(item) }
+                        TitleCell(title: item.title, bold: item.id == model.topLevel.first?.id) { model.select(item) }
                             .disabled(!item.enabled)
+                        CellLine(vertical: true)
                     }
                 }
+                .frame(height: height)
             }
         }
-        .frame(height: StripLook.rowHeight)
     }
 
-    /// Left column of an opened menu: back to the parent, and where we are.
+    /// Left column of an opened menu: back to the parent menu.
     private var breadcrumb: some View {
-        VStack(alignment: .leading, spacing: StripLook.gap) {
-            if let open = model.path.last {
-                TitleButton(title: open.title, symbol: "chevron.left", bold: true, action: model.back)
-                    .help("Back")
-            }
-            if model.path.count > 1 {
-                Text(model.path.dropLast().map(\.title).joined(separator: " › "))
-                    .font(.system(size: 10)).foregroundStyle(.tertiary).lineLimit(1)
-                    .padding(.leading, 7)
-            }
-        }
-        .frame(maxWidth: 130, alignment: .leading)
-        .fixedSize(horizontal: true, vertical: false)
+        TitleCell(title: model.path.last?.title ?? "", symbol: "chevron.left", bold: true,
+                  caption: model.path.count > 1 ? model.path.dropLast().map(\.title).joined(separator: " › ") : nil,
+                  action: model.back)
+            .help("Back")
+            .frame(maxWidth: 140)
     }
 }
 
-/// A menu-bar style title: plain text, highlighted like a menu on hover.
-private struct TitleButton: View {
+/// A hairline between cells.
+private struct CellLine: View {
+    let vertical: Bool
+    var body: some View {
+        Rectangle().fill(StripLook.line)
+            .frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
+    }
+}
+
+/// A menu title as a full-height cell, highlighted like an open menu on hover.
+private struct TitleCell: View {
     let title: String
     var symbol: String? = nil
     var bold = false
+    var caption: String? = nil
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 3) {
-                if let symbol { Image(systemName: symbol).font(.system(size: 9, weight: .bold)) }
-                Text(title).font(.system(size: 12, weight: bold ? .semibold : .regular)).lineLimit(1)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .bold)) }
+                    Text(title).font(.system(size: 12, weight: bold ? .semibold : .regular)).lineLimit(1)
+                }
+                if let caption {
+                    Text(caption).font(.system(size: 10)).lineLimit(1)
+                        .foregroundStyle(hovering ? Color.white.opacity(0.8) : Color.secondary)
+                }
             }
-            .padding(.horizontal, 7)
-            .frame(height: StripLook.rowHeight)
+            .padding(.horizontal, 12)
+            .frame(maxHeight: .infinity)
             .foregroundStyle(hovering ? Color.white : Color.primary)
-            .background(RoundedRectangle(cornerRadius: 4).fill(hovering ? Color.accentColor : .clear))
+            .background(hovering ? Color.accentColor : .clear)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .fixedSize()
+        .fixedSize(horizontal: true, vertical: false)
         .onHover { hovering = $0 }
     }
 }
 
-/// A menu item laid out like a native menu row: check, title, shortcut or ›.
-private struct MenuRow: View {
+/// A menu item as a bordered cell: check, title, shortcut or ›.
+private struct MenuCell: View {
     let item: AppMenuItem
+    let height: CGFloat
     let action: () -> Void
     @State private var hovering = false
 
@@ -311,7 +316,7 @@ private struct MenuRow: View {
                 Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
                     .opacity(item.isChecked ? 1 : 0)
                 Text(item.title).font(.system(size: 12)).lineLimit(1)
-                Spacer(minLength: 12)
+                Spacer(minLength: 8)
                 if let shortcut = item.shortcut {
                     Text(shortcut).font(.system(size: 11))
                         .foregroundStyle(highlighted ? Color.white.opacity(0.85) : Color.secondary)
@@ -319,17 +324,18 @@ private struct MenuRow: View {
                     Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
                 }
             }
-            .padding(.leading, 4)
-            .padding(.trailing, 7)
-            .frame(minWidth: 150, maxHeight: .infinity)
+            .padding(.leading, 6)
+            .padding(.trailing, 10)
+            .frame(width: StripLook.itemWidth, height: height)
             .foregroundStyle(highlighted ? Color.white : Color.primary)
-            .background(RoundedRectangle(cornerRadius: 4).fill(highlighted ? Color.accentColor : .clear))
+            .background(highlighted ? Color.accentColor : .clear)
+            .overlay(alignment: .trailing) { CellLine(vertical: true) }
+            .overlay(alignment: .bottom) { CellLine(vertical: false) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .fixedSize(horizontal: true, vertical: false)
         .disabled(!item.enabled)
-        .opacity(item.enabled ? 1 : 0.4)
+        .opacity(item.enabled ? 1 : 0.45)
         .onHover { hovering = $0 }
     }
 }
@@ -442,8 +448,9 @@ final class AppMenuStripController {
 
     /// Where a strip goes, or nil when there's no room. Pure; screen coordinates (bottom-left origin).
     nonisolated static func frame(_ side: Side, screen: CGRect, dockFrame: CGRect, reserved: CGFloat) -> CGRect? {
-        let minX = side == .right ? dockFrame.maxX + 4 : screen.minX + 4
-        let maxX = side == .right ? screen.maxX - 4 : dockFrame.minX - 4
+        // Edge to edge: from the Dock's side to the screen's side, nothing left over.
+        let minX = side == .right ? dockFrame.maxX : screen.minX
+        let maxX = side == .right ? screen.maxX : dockFrame.minX
         guard reserved >= 44, maxX - minX >= minimumWidth else { return nil }
         return CGRect(x: minX, y: screen.minY, width: maxX - minX, height: reserved).integral
     }
@@ -536,6 +543,7 @@ struct AccessibilityNeededView: View {
                 Button("Open Settings") { WindowManager.requestAccess() }
                     .controlSize(.small)
             }
+            .padding(.horizontal, 14)
             .frame(maxHeight: .infinity)
         }
     }

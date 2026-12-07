@@ -157,8 +157,8 @@ struct FullScreenAndMenuStripTests {
     @Test func menuStripsFillTheSpaceBesideTheDock() {
         let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
         let dock = CGRect(x: 564, y: 0, width: 600, height: 80)
-        #expect(AppMenuStripController.frame(.right, screen: screen, dockFrame: dock, reserved: 80) == CGRect(x: 1168, y: 0, width: 556, height: 80))
-        #expect(AppMenuStripController.frame(.left, screen: screen, dockFrame: dock, reserved: 80) == CGRect(x: 4, y: 0, width: 556, height: 80))
+        #expect(AppMenuStripController.frame(.right, screen: screen, dockFrame: dock, reserved: 80) == CGRect(x: 1164, y: 0, width: 564, height: 80))
+        #expect(AppMenuStripController.frame(.left, screen: screen, dockFrame: dock, reserved: 80) == CGRect(x: 0, y: 0, width: 564, height: 80))
         // A Dock reaching nearly to the edge leaves no useful room on that side.
         let wide = CGRect(x: 100, y: 0, width: 1450, height: 80)
         #expect(AppMenuStripController.frame(.right, screen: screen, dockFrame: wide, reserved: 80) == nil)
