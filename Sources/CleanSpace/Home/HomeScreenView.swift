@@ -409,7 +409,8 @@ private struct WidgetConfigView: View {
                         Text("3 days").tag("3")
                         Text("A week").tag("7")
                     }
-                    Toggle("Month grid (medium size)", isOn: home.boolBinding(widget.id, "month", default: false))
+                    Toggle("Month grid", isOn: home.boolBinding(widget.id, "month", default: false))
+                    CalendarChoices(widgetID: widget.id)
                 case .reminders:
                     Toggle("Show add field", isOn: home.boolBinding(widget.id, "add", default: true))
                 case .system:

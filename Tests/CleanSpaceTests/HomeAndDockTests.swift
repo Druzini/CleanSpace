@@ -146,3 +146,43 @@ struct WeatherTests {
         #expect(TemperatureColor.span(low: 20, high: 20, weekLow: 20, weekHigh: 20) == 0...0)
     }
 }
+
+struct CalendarTests {
+    let cal = Calendar(identifier: .gregorian)
+    var now: Date { cal.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 10, minute: 30))! }
+    func at(_ day: Int, _ hour: Double) -> Date { cal.startOfDay(for: now).addingTimeInterval(Double(day) * 86_400 + hour * 3600) }
+    func event(_ id: String, _ day: Int, _ start: Double, _ end: Double, allDay: Bool = false, calendar: String = "work") -> EventRow {
+        EventRow(id: id, title: id, start: at(day, start), end: at(day, end), allDay: allDay, color: .blue, calendarID: calendar)
+    }
+
+    @Test func agendaFindsNowNextAndGroupsDays() {
+        let events = [event("past", 0, 8, 9), event("standup", 0, 10, 11), event("lunch", 0, 13, 14),
+                      event("gym", 1, 8, 9), event("holiday", 1, 0, 24, allDay: true), event("far", 5, 9, 10)]
+        let a = CalendarAgenda(events: events, now: now, days: 3, calendar: cal)
+        #expect(a.current?.id == "standup")
+        #expect(a.next?.id == "lunch")
+        #expect(a.days.map { $0.events.map(\.id) } == [["standup", "lunch"], ["holiday", "gym"]])   // all-day first
+        #expect(a.later?.id == "far")
+    }
+
+    @Test func hiddenCalendarsAndEmptyDays() {
+        let events = [event("private", 0, 12, 13, calendar: "home"), event("tomorrow", 1, 9, 10)]
+        let a = CalendarAgenda(events: events, now: now, days: 1, hidden: ["home"], calendar: cal)
+        #expect(a.isEmpty)
+        #expect(a.later?.id == "tomorrow")      // "Next: …" on a free day
+        #expect(a.current == nil && a.next == nil)
+    }
+
+    @Test func meetingLinksAreFoundInAnyField() {
+        #expect(MeetingLink.find(in: [nil, "Room 4", "Join: https://meet.google.com/abc-defg-hij now"])?.host == "meet.google.com")
+        #expect(MeetingLink.find(in: ["https://us02web.zoom.us/j/8812?pwd=x"])?.host == "us02web.zoom.us")
+        #expect(MeetingLink.find(in: ["https://example.com/agenda", "no link"]) == nil)
+    }
+
+    @Test func calendarAccessStates() {
+        #expect(EventAccess(.fullAccess) == .granted)
+        #expect(EventAccess(.notDetermined) == .notAsked)
+        #expect(EventAccess(.denied) == .denied)
+        #expect(EventAccess(.writeOnly) == .denied)
+    }
+}

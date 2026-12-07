@@ -112,6 +112,43 @@ enum SnapshotTool {
                         print("✓ weather")
                     }
                 }
+                // Calendar widget: every size, month grid, and its access, loading and free-day states.
+                do {
+                    let agenda = CalendarAgenda.sample()
+                    let free = CalendarAgenda(events: [EventRow(id: "x", title: "Team offsite", start: Date().addingTimeInterval(86_400 * 4),
+                                                                end: Date().addingTimeInterval(86_400 * 4 + 3600), allDay: false, color: .orange)],
+                                              now: Date(), days: 3)
+                    let card = { (size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: .calendar, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: state.styles.active)
+                        HStack(alignment: .top, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.small, AnyView(CalendarContent(state: .agenda(agenda), size: .small)))
+                                card(.small, AnyView(CalendarContent(state: .agenda(free), size: .small)))
+                                card(.small, AnyView(CalendarContent(state: .needsAccess, size: .small)))
+                            }
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.medium, AnyView(CalendarContent(state: .agenda(agenda), size: .medium)))
+                                card(.medium, AnyView(CalendarContent(state: .agenda(agenda), size: .medium, showMonth: true)))
+                                card(.medium, AnyView(CalendarContent(state: .denied, size: .medium)))
+                            }
+                            card(.large, AnyView(CalendarContent(state: .agenda(agenda), size: .large, showMonth: true, showGoogleHint: true)))
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.large, AnyView(CalendarContent(state: .agenda(free), size: .large, showGoogleHint: true)))
+                            }
+                            card(.tall, AnyView(CalendarContent(state: .loading, size: .tall)))
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1780, height: 600), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("calendar.png"))
+                        print("✓ calendar")
+                    }
+                }
                 // App menu strip beside the Dock: menu titles, then "File" opened inside the strip.
                 let titles = ["File", "Edit", "View", "History", "Bookmarks", "Profiles", "Tab", "Window", "Help"]
                     .enumerated().map { AppMenuItem(id: $0.offset, title: $0.element, hasSubmenu: true) }
