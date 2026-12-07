@@ -1,0 +1,135 @@
+import SwiftUI
+import AppKit
+
+// MARK: - Workspaces
+
+struct WorkspacesPanel: View {
+    @EnvironmentObject private var store: WorkspaceStore
+
+    var body: some View {
+        GlassPanel(title: "Workspaces", systemImage: "square.stack.3d.up",
+                   accessory: AnyView(SettingsLink { Image(systemName: "plus") }.buttonStyle(.borderless))) {
+            if store.workspaces.isEmpty {
+                EmptyHint(text: "Create a workspace in Settings to launch a set of apps in one click.")
+            } else {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 10)], spacing: 10) {
+                    ForEach(store.workspaces) { workspace in
+                        Button { WorkspaceLauncher.activate(workspace) } label: {
+                            VStack(alignment: .leading, spacing: 6) {
+                                Image(systemName: workspace.symbol)
+                                    .font(.title2)
+                                    .foregroundStyle(workspace.color.swiftUI)
+                                Text(workspace.name).font(.subheadline.weight(.semibold))
+                                Text("\(workspace.apps.count) apps")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            .padding(12)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Recent apps & files
+
+struct RecentsPanel: View {
+    @EnvironmentObject private var recents: RecentItemsProvider
+
+    var body: some View {
+        GlassPanel(title: "Recent", systemImage: "clock.arrow.circlepath") {
+            if !recents.apps.isEmpty {
+                HStack(spacing: 10) {
+                    ForEach(recents.apps.prefix(7)) { app in
+                        Button { NSWorkspace.shared.openApplication(at: app.url, configuration: .init()) } label: {
+                            Image(nsImage: app.icon).resizable().frame(width: 40, height: 40)
+                        }
+                        .buttonStyle(.plain)
+                        .help(app.name)
+                    }
+                }
+                Divider()
+            }
+            if recents.files.isEmpty {
+                EmptyHint(text: "Files you open will appear here.")
+            } else {
+                ForEach(recents.files.prefix(8)) { FileRow(item: $0) }
+            }
+        }
+    }
+}
+
+// MARK: - Inbox tray
+
+struct InboxPanel: View {
+    @EnvironmentObject private var inbox: InboxMonitor
+    @EnvironmentObject private var cleaner: DesktopCleaner
+
+    var body: some View {
+        GlassPanel(title: "Inbox", systemImage: "tray.and.arrow.down",
+                   accessory: AnyView(cleanButton)) {
+            if inbox.items.isEmpty {
+                EmptyHint(text: "All clear. New files from Desktop and Downloads land here.")
+            } else {
+                ForEach(inbox.items.prefix(10)) { FileRow(item: $0, showSource: true) }
+            }
+            if let last = cleaner.lastResult {
+                HStack {
+                    Text("Filed \(last.moves.count) items").font(.caption).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Undo") { cleaner.undoLast() }.controlSize(.small)
+                }
+            }
+        }
+    }
+
+    private var cleanButton: some View {
+        Button {
+            cleaner.cleanDesktop()
+            inbox.refresh()
+        } label: {
+            Label("Clean Now", systemImage: "wand.and.stars")
+        }
+        .controlSize(.small)
+    }
+}
+
+// MARK: - Shared rows
+
+struct FileRow: View {
+    let item: FileItem
+    var showSource = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
+                .resizable().frame(width: 22, height: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.name).lineLimit(1).truncationMode(.middle)
+                Text(showSource ? item.sourceLabel : item.date.formatted(.relative(presentation: .named)))
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2) { NSWorkspace.shared.open(item.url) }
+        .contextMenu {
+            Button("Open") { NSWorkspace.shared.open(item.url) }
+            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([item.url]) }
+        }
+        .onDrag { NSItemProvider(object: item.url as NSURL) }
+    }
+}
+
+struct EmptyHint: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.callout).foregroundStyle(.secondary)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, 6)
+    }
+}

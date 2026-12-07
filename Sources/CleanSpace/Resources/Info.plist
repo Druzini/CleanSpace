@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>CFBundleName</key>
+    <string>CleanSpace</string>
+    <key>CFBundleDisplayName</key>
+    <string>CleanSpace</string>
+    <key>CFBundleIdentifier</key>
+    <string>app.cleanspace.CleanSpace</string>
+    <key>CFBundleExecutable</key>
+    <string>CleanSpace</string>
+    <key>CFBundlePackageType</key>
+    <string>APPL</string>
+    <key>CFBundleShortVersionString</key>
+    <string>0.1.0</string>
+    <key>CFBundleVersion</key>
+    <string>1</string>
+    <key>LSMinimumSystemVersion</key>
+    <string>14.0</string>
+    <key>LSUIElement</key>
+    <true/>
+    <key>LSApplicationCategoryType</key>
+    <string>public.app-category.productivity</string>
+    <key>NSHighResolutionCapable</key>
+    <true/>
+    <key>NSDesktopFolderUsageDescription</key>
+    <string>CleanSpace organizes the files on your Desktop.</string>
+    <key>NSDownloadsFolderUsageDescription</key>
+    <string>CleanSpace shows newly arrived files from Downloads in the Inbox tray.</string>
+    <key>NSDocumentsFolderUsageDescription</key>
+    <string>CleanSpace files organized Desktop items into Documents/CleanSpace.</string>
+    <key>NSAppleEventsUsageDescription</key>
+    <string>CleanSpace restarts Finder when you toggle Desktop icons.</string>
+</dict>
+</plist>
