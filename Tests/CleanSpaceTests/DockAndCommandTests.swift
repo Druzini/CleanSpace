@@ -154,15 +154,41 @@ struct FullScreenAndMenuStripTests {
         #expect(DockSpace.fitted(tiled, screen: screen, reserved: 80)?.maxY == 1037)
     }
 
-    @Test func menuStripFillsTheSpaceRightOfTheDock() {
+    @Test func menuStripsFillTheSpaceBesideTheDock() {
         let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
         let dock = CGRect(x: 564, y: 0, width: 600, height: 80)
-        let strip = AppMenuStripController.frame(screen: screen, dockFrame: dock, reserved: 80)
-        #expect(strip == CGRect(x: 1170, y: 0, width: 552, height: 80))
-        // A Dock reaching nearly to the edge leaves no useful room.
-        #expect(AppMenuStripController.frame(screen: screen, dockFrame: CGRect(x: 100, y: 0, width: 1450, height: 80), reserved: 80) == nil)
+        #expect(AppMenuStripController.frame(.right, screen: screen, dockFrame: dock, reserved: 80) == CGRect(x: 1168, y: 0, width: 556, height: 80))
+        #expect(AppMenuStripController.frame(.left, screen: screen, dockFrame: dock, reserved: 80) == CGRect(x: 4, y: 0, width: 556, height: 80))
+        // A Dock reaching nearly to the edge leaves no useful room on that side.
+        let wide = CGRect(x: 100, y: 0, width: 1450, height: 80)
+        #expect(AppMenuStripController.frame(.right, screen: screen, dockFrame: wide, reserved: 80) == nil)
+        #expect(AppMenuStripController.frame(.left, screen: screen, dockFrame: wide, reserved: 80) == nil)
         // Nothing reserved (auto-hide, full screen): no strip.
-        #expect(AppMenuStripController.frame(screen: screen, dockFrame: dock, reserved: 0) == nil)
+        #expect(AppMenuStripController.frame(.right, screen: screen, dockFrame: dock, reserved: 0) == nil)
+    }
+
+    @Test func eachStripBelongsToTheWindowSnappedAboveIt() {
+        // Top-left coordinates; the strips are the bottom 80pt either side of the Dock.
+        let left = CGRect(x: 4, y: 1037, width: 556, height: 80)
+        let right = CGRect(x: 1168, y: 1037, width: 556, height: 80)
+        let chrome = StripOwners.Window(pid: 1, frame: CGRect(x: 0, y: 25, width: 864, height: 1012))
+        let code = StripOwners.Window(pid: 2, frame: CGRect(x: 864, y: 25, width: 864, height: 1012))
+        let r = StripOwners.assign(left: left, right: right, windows: [code, chrome], front: 2)
+        #expect(r.left == 1 && r.right == 2)
+
+        // One maximized window: its menus on the right only.
+        let full = StripOwners.Window(pid: 3, frame: CGRect(x: 0, y: 25, width: 1728, height: 1012))
+        let m = StripOwners.assign(left: left, right: right, windows: [full], front: 3)
+        #expect(m.left == nil && m.right == 3)
+
+        // A small floating window owns no strip; the front app gets the right one.
+        let small = StripOwners.Window(pid: 4, frame: CGRect(x: 300, y: 200, width: 500, height: 400))
+        let f = StripOwners.assign(left: left, right: right, windows: [small], front: 4)
+        #expect(f.left == nil && f.right == 4)
+
+        // The front-most window wins where windows overlap.
+        let behind = StripOwners.Window(pid: 5, frame: CGRect(x: 0, y: 25, width: 900, height: 1012))
+        #expect(StripOwners.owner(of: left, windows: [chrome, behind]) == 1)
     }
 
     @Test func menuShortcutsReadLikeTheMenuBar() {

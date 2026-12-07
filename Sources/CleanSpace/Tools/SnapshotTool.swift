@@ -99,9 +99,9 @@ enum SnapshotTool {
                     let style = state.styles.active
                     let view = ZStack {
                         WallpaperView(style: style)
-                        AppMenuStripView(model: model, style: style, height: 80).frame(width: 620, height: 80)
+                        AppMenuStripView(model: model, height: 79).frame(width: 560, height: 79)
                     }.injecting(state)
-                    if let rep = render(view, size: CGSize(width: 680, height: 120), wait: 0.3) {
+                    if let rep = render(view, size: CGSize(width: 600, height: 110), wait: 0.3) {
                         write(rep, to: options.out.appendingPathComponent("\(name).png"))
                         print("✓ \(name)")
                     }
