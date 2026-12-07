@@ -2,7 +2,8 @@
 # Builds a Universal (arm64 + x86_64) CleanSpace.app into ./build.
 # Works with just the Command Line Tools — full Xcode is not required.
 #
-#   scripts/build-app.sh            # ad-hoc signed
+#   scripts/build-app.sh            # signs with "CleanSpace Development" if present
+#                                   # (scripts/make-dev-cert.sh), otherwise ad-hoc
 #   SIGN_ID="Developer ID Application: …" scripts/build-app.sh   # for distribution
 set -euo pipefail
 
@@ -28,7 +29,10 @@ lipo -create \
 cp "Sources/$APP_NAME/Resources/Info.plist" "$APP/Contents/Info.plist"
 [ -f "Assets/AppIcon.icns" ] && cp "Assets/AppIcon.icns" "$APP/Contents/Resources/"
 
-echo "▸ Signing"
+if [ -z "${SIGN_ID:-}" ] && security find-identity -v -p codesigning | grep -q "CleanSpace Development"; then
+  SIGN_ID="CleanSpace Development"
+fi
+echo "▸ Signing (${SIGN_ID:-ad-hoc})"
 codesign --force --options runtime --timestamp=none \
   --entitlements "Sources/$APP_NAME/Resources/$APP_NAME.entitlements" \
   --sign "${SIGN_ID:--}" "$APP"

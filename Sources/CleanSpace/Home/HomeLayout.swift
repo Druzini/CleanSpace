@@ -231,9 +231,7 @@ final class HomeStore: ObservableObject {
     private struct HomeFile: Codable { var layouts: [String: [WidgetInstance]] }
 
     init(fileURL: URL? = nil) {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("CleanSpace", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = AppEnvironment.dataDirectory()
         self.fileURL = fileURL ?? dir.appendingPathComponent("home.json")
         if let data = try? Data(contentsOf: self.fileURL) {
             if let file = try? JSONDecoder().decode(HomeFile.self, from: data) {

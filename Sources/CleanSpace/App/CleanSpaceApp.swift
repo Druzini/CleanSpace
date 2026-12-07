@@ -1,7 +1,6 @@
 import SwiftUI
 import Combine
 
-@main
 struct CleanSpaceApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
@@ -58,9 +57,13 @@ final class AppState: ObservableObject {
     var runSetup: () -> Void = {}
     var openStylePicker: () -> Void = {}
 
+    /// Off for tools like `--snapshot` that must never change the Mac's settings.
+    var systemSideEnabled = true
+
     /// Switches the whole environment. Everything visual is drawn by CleanSpace,
     /// so this is one animated SwiftUI update plus a couple of cheap system calls.
     func applyStyle(_ id: String, animated: Bool = true) {
+        let started = Date()
         styles.setActive(id)
         let change = {
             self.home.activate(styleID: id)
@@ -72,10 +75,12 @@ final class AppState: ObservableObject {
             change()
         }
         applySystemSide()
+        Log.style.info("style \(id, privacy: .public) applied in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
     }
 
     /// The parts of a style that live outside CleanSpace's own windows.
     func applySystemSide() {
+        guard systemSideEnabled else { return }
         let style = styles.active
         focusGuard.update(blocked: style.blockedApps, mode: style.blockMode)
         takeover.setMenuBarHidden(style.hideMenuBar)

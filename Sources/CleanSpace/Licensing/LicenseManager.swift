@@ -15,7 +15,7 @@ final class LicenseManager: ObservableObject {
     @Published private(set) var status: Status = .expired
 
     static let trialDays = 14
-    private let defaults = UserDefaults.standard
+    private let defaults = AppEnvironment.defaults
     private let validator: LicenseValidator
 
     init(validator: LicenseValidator = OfflineFormatValidator()) {

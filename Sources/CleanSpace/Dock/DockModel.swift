@@ -62,7 +62,7 @@ final class DockModel: ObservableObject {
     @Published var iconSize: Double { didSet { defaults.set(iconSize, forKey: Keys.size) } }
     @Published var magnify: Bool { didSet { defaults.set(magnify, forKey: Keys.magnify) } }
 
-    private let defaults = UserDefaults.standard
+    private let defaults = AppEnvironment.defaults
     private var observers: [NSObjectProtocol] = []
     private var pinnedByStyle: [String: [String]] = [:]
     private var activeStyleID = StylePresets.defaultID

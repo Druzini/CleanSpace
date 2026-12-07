@@ -4,7 +4,7 @@ import Foundation
 /// Look and layout live in each Style (see StyleStore).
 @MainActor
 final class AppSettings: ObservableObject {
-    private let defaults = UserDefaults.standard
+    private let defaults = AppEnvironment.defaults
 
     var onDesktopLayerToggle: ((Bool) -> Void)?
 

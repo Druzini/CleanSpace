@@ -18,7 +18,7 @@ final class DesktopCleaner: ObservableObject {
         let home = FileManager.default.homeDirectoryForCurrentUser
         self.source = source ?? home.appendingPathComponent("Desktop")
         self.destinationRoot = destinationRoot ?? home.appendingPathComponent("Documents/CleanSpace")
-        if let data = UserDefaults.standard.data(forKey: rulesKey),
+        if let data = AppEnvironment.defaults.data(forKey: rulesKey),
            let saved = try? JSONDecoder().decode([CleanupRule].self, from: data) {
             rules = saved
         } else {
@@ -80,7 +80,7 @@ final class DesktopCleaner: ObservableObject {
 
     private func saveRules() {
         if let data = try? JSONEncoder().encode(rules) {
-            UserDefaults.standard.set(data, forKey: rulesKey)
+            AppEnvironment.defaults.set(data, forKey: rulesKey)
         }
     }
 }

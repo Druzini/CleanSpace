@@ -197,12 +197,10 @@ final class StyleStore: ObservableObject {
     @Published private(set) var activeID: String
 
     private let fileURL: URL
-    private let defaults = UserDefaults.standard
+    private let defaults = AppEnvironment.defaults
 
     init(fileURL: URL? = nil) {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("CleanSpace", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let dir = AppEnvironment.dataDirectory()
         self.fileURL = fileURL ?? dir.appendingPathComponent("styles.json")
 
         var loaded = (try? Data(contentsOf: self.fileURL))
@@ -212,7 +210,7 @@ final class StyleStore: ObservableObject {
             loaded.append(preset)
         }
         styles = loaded
-        activeID = UserDefaults.standard.string(forKey: "style.active") ?? StylePresets.defaultID
+        activeID = AppEnvironment.defaults.string(forKey: "style.active") ?? StylePresets.defaultID
         if !loaded.contains(where: { $0.id == activeID }) { activeID = loaded[0].id }
     }
 

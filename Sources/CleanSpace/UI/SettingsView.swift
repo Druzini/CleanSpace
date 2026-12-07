@@ -9,6 +9,7 @@ struct SettingsView: View {
             WorkspacesSettings().tabItem { Label("Workspaces", systemImage: "square.stack.3d.up") }
             CleanupSettings().tabItem { Label("Cleanup", systemImage: "wand.and.stars") }
             LicenseSettings().tabItem { Label("License", systemImage: "key") }
+            DiagnosticsSettings().tabItem { Label("Diagnostics", systemImage: "stethoscope") }
         }
         .frame(width: 680, height: 520)
     }

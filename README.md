@@ -38,14 +38,20 @@ CleanSpace takes over the Mac's desktop. It replaces the Finder desktop, the mac
 ```bash
 scripts/build-app.sh        # Universal build/CleanSpace.app (ad-hoc signed)
 scripts/test.sh             # unit tests (works with Command Line Tools only)
+scripts/snapshot.sh         # render every Style to build/snapshots/*.png (+ contact sheet)
+scripts/make-dev-cert.sh    # once: stable signing identity so permissions survive rebuilds
 swift build                 # quick debug build
 ```
+
+`scripts/snapshot.sh` runs the app with `--snapshot` against a throwaway data folder. It never touches your layouts, defaults or macOS settings. Useful flags: `--from-user` (start from a read-only copy of your real layouts), `--styles minimal,focus`, `--sizes 1728x1117`, `--picker`. Each line reports the grid and any widget outside it. Blur materials render as flat gray in snapshots.
+
+Logs: `log stream --predicate 'subsystem == "app.cleanspace.CleanSpace"' --level info`, or Settings ▸ Diagnostics.
 
 Run the `.app` bundle rather than `swift run`. EventKit needs the bundle's Info.plist usage descriptions.
 
 ## Emergency restore
 
-If CleanSpace crashes while takeover is on, the macOS Dock stays hidden until CleanSpace is launched and quit again. To restore it by hand:
+While takeover is on, a watchdog helper (`CleanSpace --watchdog <pid>`, started by the app, nothing installed) restores the Dock, Finder icons, widgets and menu bar if CleanSpace crashes or is force-quit. If even that fails, restore by hand:
 
 ```bash
 defaults delete com.apple.dock autohide-delay; defaults delete com.apple.dock autohide-time-modifier; defaults write com.apple.finder CreateDesktop -bool true; defaults delete -g _HIHideMenuBar; defaults write com.apple.WindowManager StandardHideWidgets -bool false; defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool true; killall Dock Finder WindowManager

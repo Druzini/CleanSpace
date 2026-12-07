@@ -1,0 +1,214 @@
+import AppKit
+import SwiftUI
+
+/// Renders Styles to PNG files without touching the user's setup, so the look
+/// can be reviewed (and compared between builds) without screenshots.
+///
+///     CleanSpace --snapshot [--out DIR] [--styles minimal,focus] [--sizes 1440x900,1728x1117]
+///                           [--from-user] [--picker] [--wait SECONDS]
+///
+/// Each style × size becomes `<style>-<W>x<H>.png`, plus `contact-sheet.png`.
+/// Data lives in a throwaway folder; `--from-user` starts from a copy of the
+/// user's layouts and styles (read-only) to reproduce what they see.
+/// Nothing is written to the user's defaults and no system setting is changed.
+/// Blur materials can't be captured offscreen, so they render as flat gray.
+@MainActor
+enum SnapshotTool {
+    struct Options {
+        var out = URL(fileURLWithPath: "build/snapshots", isDirectory: true)
+        var styles: [String]? = nil
+        var sizes: [CGSize] = [CGSize(width: 1440, height: 900), CGSize(width: 1728, height: 1117), CGSize(width: 2560, height: 1440)]
+        var fromUser = false
+        var picker = false
+        var wait: TimeInterval = 1.5
+    }
+
+    static func run(_ args: [String]) -> Int32 {
+        guard let options = parse(args) else {
+            print("usage: CleanSpace --snapshot [--out DIR] [--styles a,b] [--sizes WxH,...] [--from-user] [--picker] [--wait S]")
+            return 2
+        }
+        let app = NSApplication.shared
+        app.setActivationPolicy(.prohibited)
+
+        try? FileManager.default.createDirectory(at: options.out, withIntermediateDirectories: true)
+        var sheet: [(String, NSBitmapImageRep)] = []
+        var failures = 0
+
+        for size in options.sizes {
+            let state = freshState(fromUser: options.fromUser)
+            let ids = options.styles ?? state.styles.styles.map(\.id)
+            for id in ids {
+                guard state.styles.style(id) != nil else {
+                    print("unknown style: \(id)"); failures += 1; continue
+                }
+                state.applyStyle(id, animated: false)
+                let style = state.styles.active
+                let scene = SnapshotScene(style: style, size: size).injecting(state)
+                guard let rep = render(scene, size: size, wait: options.wait) else {
+                    print("render failed: \(id) \(Int(size.width))x\(Int(size.height))"); failures += 1; continue
+                }
+                let name = "\(id)-\(Int(size.width))x\(Int(size.height))"
+                write(rep, to: options.out.appendingPathComponent(name + ".png"))
+                if size == options.sizes[0] { sheet.append((style.name, rep)) }
+                print("✓ \(name)  \(report(state: state, size: size))")
+            }
+            if options.picker && size == options.sizes[0] {
+                let strip = StylePickerStrip(choose: { _ in }, edit: {}, close: {}).injecting(state)
+                let host = NSHostingView(rootView: strip)
+                let fitting = host.fittingSize
+                if let rep = render(strip, size: fitting, wait: 0.3) {
+                    write(rep, to: options.out.appendingPathComponent("picker.png"))
+                    print("✓ picker")
+                }
+            }
+        }
+
+        if let contact = contactSheet(sheet) {
+            write(contact, to: options.out.appendingPathComponent("contact-sheet.png"))
+        }
+        print("→ \(options.out.path)")
+        return failures == 0 ? 0 : 1
+    }
+
+    // MARK: State
+
+    private static var sandboxCount = 0
+
+    /// A new AppState over a private, empty data folder (optionally seeded with the user's files).
+    private static func freshState(fromUser: Bool) -> AppState {
+        sandboxCount += 1
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("cleanspace-snapshot-\(ProcessInfo.processInfo.processIdentifier)-\(sandboxCount)")
+        try? FileManager.default.removeItem(at: dir)
+        AppEnvironment.useSandbox(at: dir)
+        if fromUser {
+            for file in ["home.json", "styles.json", "workspaces.json"] {
+                try? FileManager.default.copyItem(at: AppEnvironment.userSupportDirectory.appendingPathComponent(file),
+                                                  to: dir.appendingPathComponent(file))
+            }
+            // Dock apps per style live in the user's defaults; copy just those keys.
+            for key in ["dock.pinnedByStyle", "dock.pinned"] {
+                if let value = UserDefaults.standard.object(forKey: key) { AppEnvironment.defaults.set(value, forKey: key) }
+            }
+        }
+        let state = AppState()
+        state.systemSideEnabled = false
+        state.recents.start()
+        state.inbox.start(folders: state.settings.inboxFolders)
+        return state
+    }
+
+    /// One line per render: grid size and any widget that doesn't fit.
+    private static func report(state: AppState, size: CGSize) -> String {
+        let metrics = HomeGridMetrics(size: size)
+        let bad = state.home.widgets.filter { !HomeGrid.fits($0.rect, columns: metrics.columns, rows: metrics.rows) }
+        var line = "grid \(metrics.columns)x\(metrics.rows), \(state.home.widgets.count) widgets"
+        if !bad.isEmpty { line += "  ⚠️ outside grid: " + bad.map(\.kind.rawValue).joined(separator: ", ") }
+        return line
+    }
+
+    // MARK: Rendering
+
+    /// Hosts the view in an offscreen window, lets it settle, and captures it.
+    private static func render<V: View>(_ view: V, size: CGSize, wait: TimeInterval) -> NSBitmapImageRep? {
+        let rect = CGRect(origin: .zero, size: size)
+        let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        let host = NSHostingView(rootView: view.frame(width: size.width, height: size.height))
+        host.frame = rect
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        // Let onAppear, async loads and animations run.
+        RunLoop.main.run(until: Date().addingTimeInterval(wait))
+        host.layoutSubtreeIfNeeded()
+        guard let rep = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { return nil }
+        host.cacheDisplay(in: host.bounds, to: rep)
+        window.close()
+        return rep
+    }
+
+    private static func write(_ rep: NSBitmapImageRep, to url: URL) {
+        try? rep.representation(using: .png, properties: [:])?.write(to: url)
+    }
+
+    /// All styles at the first size, side by side in a grid, labelled.
+    private static func contactSheet(_ items: [(String, NSBitmapImageRep)]) -> NSBitmapImageRep? {
+        guard let first = items.first?.1 else { return nil }
+        let thumbW: CGFloat = 720
+        let thumbH = thumbW * CGFloat(first.pixelsHigh) / CGFloat(first.pixelsWide)
+        let cols = min(3, items.count), rows = Int(ceil(Double(items.count) / Double(cols)))
+        let pad: CGFloat = 24, label: CGFloat = 34
+        let size = CGSize(width: CGFloat(cols) * (thumbW + pad) + pad,
+                          height: CGFloat(rows) * (thumbH + label + pad) + pad)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width), pixelsHigh: Int(size.height),
+                                         bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                         colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        NSColor(white: 0.1, alpha: 1).setFill()
+        CGRect(origin: .zero, size: size).fill()
+        let attrs: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 20, weight: .semibold),
+                                                    .foregroundColor: NSColor.white]
+        for (i, (name, image)) in items.enumerated() {
+            let c = i % cols, r = i / cols
+            let x = pad + CGFloat(c) * (thumbW + pad)
+            let top = size.height - pad - CGFloat(r) * (thumbH + label + pad)
+            (name as NSString).draw(at: CGPoint(x: x, y: top - 26), withAttributes: attrs)
+            image.draw(in: CGRect(x: x, y: top - label - thumbH, width: thumbW, height: thumbH),
+                       from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        return rep
+    }
+
+    // MARK: Arguments
+
+    private static func parse(_ args: [String]) -> Options? {
+        var o = Options()
+        var i = 0
+        func value() -> String? { i += 1; return i < args.count ? args[i] : nil }
+        while i < args.count {
+            switch args[i] {
+            case "--out": guard let v = value() else { return nil }; o.out = URL(fileURLWithPath: v, isDirectory: true)
+            case "--styles": guard let v = value() else { return nil }; o.styles = v.split(separator: ",").map(String.init)
+            case "--sizes":
+                guard let v = value() else { return nil }
+                let sizes = v.split(separator: ",").compactMap { part -> CGSize? in
+                    let n = part.split(separator: "x").compactMap { Double($0) }
+                    return n.count == 2 ? CGSize(width: n[0], height: n[1]) : nil
+                }
+                guard !sizes.isEmpty else { return nil }
+                o.sizes = sizes
+            case "--wait": guard let v = value(), let t = Double(v) else { return nil }; o.wait = t
+            case "--from-user": o.fromUser = true
+            case "--picker": o.picker = true
+            default: return nil
+            }
+            i += 1
+        }
+        return o
+    }
+}
+
+/// What a screen looks like in a style: home, Dock and (when shown) a menu bar stand-in.
+private struct SnapshotScene: View {
+    let style: Style
+    let size: CGSize
+
+    var body: some View {
+        ZStack(alignment: .bottom) {
+            HomeScreenView(isPrimaryDisplay: true)
+            if style.dockShape != .autoHide {
+                DockView(onSize: { _ in }).padding(.bottom, 4)
+            }
+        }
+        .overlay(alignment: .top) {
+            if !style.hideMenuBar {
+                Rectangle().fill(.black.opacity(0.18)).frame(height: 24)
+                    .overlay(Text("menu bar").font(.system(size: 11)).foregroundStyle(.white.opacity(0.7)))
+            }
+        }
+        .frame(width: size.width, height: size.height)
+    }
+}

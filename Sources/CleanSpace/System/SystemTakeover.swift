@@ -15,13 +15,19 @@ final class SystemTakeover: ObservableObject {
     /// Called after anything changes, so the app can show/hide its own Dock.
     var onChange: (() -> Void)?
 
-    private let defaults = UserDefaults.standard
+    private let defaults = AppEnvironment.defaults
 
     init() {
         defaults.register(defaults: [Keys.hideDock: true, Keys.hideFinder: true])
         isEnabled = defaults.bool(forKey: Keys.enabled)
         hideDock = defaults.bool(forKey: Keys.hideDock)
         hideFinderIcons = defaults.bool(forKey: Keys.hideFinder)
+    }
+
+    /// True while macOS settings are changed and not yet restored.
+    var hasPendingBackup: Bool {
+        defaults.synchronize()
+        return defaults.data(forKey: Keys.backup) != nil
     }
 
     /// True when CleanSpace's own Dock should be on screen.
@@ -54,6 +60,8 @@ final class SystemTakeover: ObservableObject {
     /// Pushes the takeover settings to macOS. Safe to call repeatedly.
     func apply() {
         backupIfNeeded()
+        Log.takeover.info("apply: hideDock=\(self.hideDock) hideFinderIcons=\(self.hideFinderIcons)")
+        TakeoverWatchdog.start()
         if hideDock {
             SystemPrefs.write(Domain.dock, "autohide", bool: true)
             SystemPrefs.write(Domain.dock, "autohide-delay", float: 1000)
@@ -76,6 +84,7 @@ final class SystemTakeover: ObservableObject {
     func setMenuBarHidden(_ hidden: Bool) {
         guard isEnabled else { return }
         backupIfNeeded()
+        Log.takeover.info("menu bar hidden: \(hidden)")
         SystemPrefs.setMenuBarHidden(hidden)
     }
 
@@ -84,6 +93,7 @@ final class SystemTakeover: ObservableObject {
     func revertSystem() {
         guard let data = defaults.data(forKey: Keys.backup),
               let backup = try? JSONDecoder().decode(Backup.self, from: data) else { return }
+        Log.takeover.info("revert: restoring original macOS settings")
         SystemPrefs.restore(Domain.dock, "autohide", bool: backup.dockAutohide)
         SystemPrefs.restore(Domain.dock, "autohide-delay", float: backup.dockDelay)
         SystemPrefs.restore(Domain.dock, "autohide-time-modifier", float: backup.dockModifier)

@@ -17,7 +17,7 @@ final class PomodoroTimer: ObservableObject {
     private var endDate: Date?
     private var timer: Timer?
     private var restMinutes = 5.0
-    private let defaults = UserDefaults.standard
+    private let defaults = AppEnvironment.defaults
 
     private init() {
         if defaults.string(forKey: "pomodoro.day") == Self.today {
