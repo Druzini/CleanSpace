@@ -168,12 +168,19 @@ enum StripLook {
     static let itemWidth: CGFloat = 190
     static let maxRows = 3
     static let minRowHeight: CGFloat = 22
+    /// How far a strip reaches under the Dock's rounded, flared side so no gap
+    /// shows between them (the Dock bubble's flare plus its corner radius).
+    static let dockOverlap: CGFloat = EdgeBubble.flareSize + 22
 }
 
 struct StripTile<Content: View>: View {
+    /// Space on each side hidden under the Dock (the background still fills it).
+    var tucked: (leading: CGFloat, trailing: CGFloat) = (0, 0)
     @ViewBuilder var content: Content
     var body: some View {
         content
+            .padding(.leading, tucked.leading)
+            .padding(.trailing, tucked.trailing)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .background(VisualEffect(material: .menu))
             .overlay(alignment: .top) { Rectangle().fill(StripLook.line).frame(height: 1) }
@@ -185,6 +192,7 @@ struct StripTile<Content: View>: View {
 struct AppMenuStripView: View {
     @ObservedObject var model: AppMenuModel
     let height: CGFloat
+    var tucked: (leading: CGFloat, trailing: CGFloat) = (0, 0)
 
     @State private var leaveTask: Task<Void, Never>?
 
@@ -193,13 +201,13 @@ struct AppMenuStripView: View {
     private var rowHeight: CGFloat { floor(height / CGFloat(rows)) }
 
     var body: some View {
-        StripTile {
+        StripTile(tucked: tucked) {
             if model.path.isEmpty {
                 titles
             } else {
                 HStack(spacing: 0) {
                     breadcrumb
-                    CellLine(vertical: true)
+                    CellLine(vertical: true, inset: 10)
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHGrid(rows: Array(repeating: GridItem(.fixed(rowHeight), spacing: 0), count: rows), spacing: 0) {
                             ForEach(model.items) { item in
@@ -234,14 +242,14 @@ struct AppMenuStripView: View {
                 Image(nsImage: icon).resizable().frame(width: 20, height: 20)
                     .frame(width: 40).frame(maxHeight: .infinity)
                     .help(model.appName)
-                CellLine(vertical: true)
+                CellLine(vertical: true, inset: height * 0.3)
             }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 0) {
                     ForEach(model.topLevel) { item in
                         TitleCell(title: item.title, bold: item.id == model.topLevel.first?.id) { model.select(item) }
                             .disabled(!item.enabled)
-                        CellLine(vertical: true)
+                        if item.id != model.topLevel.last?.id { CellLine(vertical: true, inset: height * 0.3) }
                     }
                 }
                 .frame(height: height)
@@ -259,12 +267,15 @@ struct AppMenuStripView: View {
     }
 }
 
-/// A hairline between cells.
+/// A short hairline between cells: it stops before the cell's edges, like the
+/// separators in a native menu, so the cells read as one surface.
 private struct CellLine: View {
     let vertical: Bool
+    var inset: CGFloat = 6
     var body: some View {
         Rectangle().fill(StripLook.line)
             .frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
+            .padding(vertical ? .vertical : .horizontal, inset)
     }
 }
 
@@ -329,8 +340,8 @@ private struct MenuCell: View {
             .frame(width: StripLook.itemWidth, height: height)
             .foregroundStyle(highlighted ? Color.white : Color.primary)
             .background(highlighted ? Color.accentColor : .clear)
-            .overlay(alignment: .trailing) { CellLine(vertical: true) }
-            .overlay(alignment: .bottom) { CellLine(vertical: false) }
+            .overlay(alignment: .trailing) { CellLine(vertical: true, inset: 5) }
+            .overlay(alignment: .bottom) { CellLine(vertical: false, inset: 10) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -480,7 +491,7 @@ final class AppMenuStripController {
         }
 
         for (index, strip) in strips.enumerated() {
-            guard let frame = frames[index], let owner = owners[index] else {
+            guard let visible = frames[index], let owner = owners[index] else {
                 strip.panel?.orderOut(nil)
                 if !needsPermission { strip.model.clear() }
                 continue
@@ -498,11 +509,17 @@ final class AppMenuStripController {
             }
             if strip.panel == nil { strip.panel = makePanel() }
             guard let panel = strip.panel else { continue }
+            // Reach under the Dock's flared side so strip and Dock meet with no gap.
+            let overlap = StripLook.dockOverlap
+            let frame = strip.side == .right
+                ? CGRect(x: visible.minX - overlap, y: visible.minY, width: visible.width + overlap, height: visible.height)
+                : CGRect(x: visible.minX, y: visible.minY, width: visible.width + overlap, height: visible.height)
+            let tucked: (CGFloat, CGFloat) = strip.side == .right ? (overlap, 0) : (0, overlap)
             if panel.frame.size != frame.size || panel.contentView == nil || strip.showingPermission != needsPermission {
                 strip.showingPermission = needsPermission
                 let host: NSView = needsPermission
-                    ? NSHostingView(rootView: AccessibilityNeededView())
-                    : NSHostingView(rootView: AppMenuStripView(model: strip.model, height: frame.height))
+                    ? NSHostingView(rootView: AccessibilityNeededView(tucked: tucked))
+                    : NSHostingView(rootView: AppMenuStripView(model: strip.model, height: frame.height, tucked: tucked))
                 (host as? NSHostingView<AccessibilityNeededView>)?.sizingOptions = []
                 (host as? NSHostingView<AppMenuStripView>)?.sizingOptions = []
                 panel.contentView = host
@@ -515,7 +532,8 @@ final class AppMenuStripController {
     private func makePanel() -> NSPanel {
         let panel = StripPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                backing: .buffered, defer: false)
-        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)))
+        // Just below the Dock, which draws over the part tucked under it.
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
         // No .fullScreenAuxiliary: in full screen there is no free strip.
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
         panel.isOpaque = false
@@ -530,8 +548,9 @@ final class AppMenuStripController {
 /// Shown in a strip while CleanSpace can't use Accessibility: without it
 /// windows slide under the Dock and app menus can't be read.
 struct AccessibilityNeededView: View {
+    var tucked: (leading: CGFloat, trailing: CGFloat) = (0, 0)
     var body: some View {
-        StripTile {
+        StripTile(tucked: tucked) {
             HStack(spacing: 10) {
                 Image(systemName: "hand.raised.fill").font(.system(size: 15)).foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 1) {
