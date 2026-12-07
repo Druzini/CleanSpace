@@ -44,6 +44,7 @@ struct MenuBarContent: View {
 
             Divider()
 
+            Button { state.openCommandBar() } label: { Label("Search… (\(HotKeyChoice.current.label))", systemImage: "magnifyingglass") }
             Button { state.openDrawer() } label: { Label("All Apps", systemImage: "square.grid.3x3") }
             Button { home.isEditing = true } label: { Label("Edit Home Screen", systemImage: "square.grid.2x2") }
             Button {

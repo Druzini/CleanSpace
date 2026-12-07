@@ -26,8 +26,13 @@ final class DockController {
     /// Top edge of the Dock bar, so the style picker can sit right above it.
     var barTop: CGFloat {
         guard let screen = NSScreen.screens.first else { return 120 }
-        return screen.frame.minY + (revealed ? 4 : 0) + 74
+        let style = state.styles.active
+        let headroom = DockLayout.headroom(style.dockShape, iconSize: state.dock.iconSize, magnify: state.dock.magnify)
+        return screen.frame.minY + bottomInset(style.dockShape) + contentSize.height - headroom
     }
+
+    /// Edge shapes sit flush on the screen's bottom edge; the others float just above it.
+    private func bottomInset(_ shape: DockShape) -> CGFloat { shape.isEdge ? 0 : 4 }
 
     func show() {
         if panel == nil { panel = makePanel() }
@@ -56,7 +61,7 @@ final class DockController {
 
     private func updateMode() {
         guard isVisible else { return }
-        if state.styles.active.dockShape == .autoHide {
+        if state.styles.active.dockShape == .autoHide {  // edge + hides until the pointer reaches the bottom
             startTracking()
             setRevealed(false)
         } else {
@@ -117,7 +122,8 @@ final class DockController {
 
     private func position(animated: Bool) {
         guard let panel, let screen = NSScreen.screens.first else { return }
-        let y = revealed ? screen.frame.minY + 4 : screen.frame.minY - contentSize.height + 3
+        let shape = state.styles.active.dockShape
+        let y = revealed ? screen.frame.minY + bottomInset(shape) : screen.frame.minY - contentSize.height + 3
         let frame = NSRect(x: screen.frame.midX - contentSize.width / 2, y: y,
                            width: contentSize.width, height: contentSize.height).integral
         if animated {
@@ -148,9 +154,13 @@ struct DockView: View {
     var body: some View {
         let style = styles.active
         Group {
-            if style.dockShape == .taskbar { TaskbarBar(style: style) } else { FloatingBar(style: style) }
+            switch style.dockShape {
+            case .edge, .autoHide: EdgeBar(style: style)
+            case .taskbar: TaskbarBar(style: style)
+            case .floating: FloatingBar(style: style)
+            }
         }
-        .padding(.top, headroom(style))
+        .padding(.top, DockLayout.headroom(style.dockShape, iconSize: dock.iconSize, magnify: dock.magnify))
         .fixedSize()
         .fontDesign(style.font.design)
         .tint(style.accent)
@@ -163,9 +173,119 @@ struct DockView: View {
         .animation(.easeInOut(duration: 0.3), value: style.id)
     }
 
+}
+
+enum DockLayout {
     /// Transparent space above the bar for magnified icons and name labels.
-    private func headroom(_ style: Style) -> CGFloat {
-        style.dockShape == .taskbar ? 30 : (dock.magnify ? dock.iconSize * 0.45 : 0) + 30
+    static func headroom(_ shape: DockShape, iconSize: Double, magnify: Bool) -> CGFloat {
+        switch shape {
+        case .taskbar: 30
+        case .edge, .autoHide: (magnify ? edgeIcon(iconSize) * 0.4 : 0) + 30
+        case .floating: (magnify ? iconSize * 0.45 : 0) + 30
+        }
+    }
+
+    /// Edge bars use slightly smaller icons than the floating Dock (like a taskbar).
+    static func edgeIcon(_ iconSize: Double) -> CGFloat { (iconSize * 0.8).rounded() }
+}
+
+/// The Dock that grows out of the bottom edge of the screen: flush with the
+/// edge, rounded on top, with flared corners where it meets the edge.
+///
+///  [⌕ Search  ☁ 18°] | Finder · pinned apps | open apps | Styles · All Apps | [🔋 23:40]
+private struct EdgeBar: View {
+    let style: Style
+    @EnvironmentObject private var dock: DockModel
+    @EnvironmentObject private var home: HomeStore
+
+    var body: some View {
+        let icon = DockLayout.edgeIcon(dock.iconSize)
+        let shape = EdgeBubble(radius: 20, flare: EdgeBubble.flareSize)
+        HStack(alignment: .center, spacing: 0) {
+            HStack(spacing: 12) {
+                CommandButton()
+                TaskbarWeather(city: home.weatherCity)
+            }
+            .padding(.trailing, 16)
+
+            HStack(alignment: .bottom, spacing: 6) {
+                ForEach(dock.pinnedItems) { DockIcon(item: $0, size: icon, magnify: dock.magnify) }
+                if !dock.runningItems.isEmpty {
+                    DockSeparator(height: icon)
+                    ForEach(dock.runningItems) { DockIcon(item: $0, size: icon, magnify: dock.magnify) }
+                }
+                DockSeparator(height: icon)
+                StylesButton(size: icon, magnify: dock.magnify)
+                DrawerButton(size: icon, magnify: dock.magnify)
+            }
+
+            TaskbarTray()
+                .padding(.leading, 18)
+        }
+        .padding(.horizontal, 18)
+        .padding(.top, 8)
+        .padding(.bottom, 4)
+        .padding(.horizontal, EdgeBubble.flareSize)
+        .background(DockSurface(style: style, shape: shape))
+        .dropDestination(for: URL.self) { urls, _ in
+            dock.drop(urls, on: nil)
+            return true
+        }
+    }
+}
+
+/// Search pill that opens the command bar.
+private struct CommandButton: View {
+    @EnvironmentObject private var state: AppState
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+            Text("Search").foregroundStyle(.secondary)
+            Text(HotKeyChoice.current.label)
+                .font(.caption2.weight(.medium))
+                .foregroundStyle(.tertiary)
+        }
+        .font(.callout)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(.primary.opacity(hovering ? 0.14 : 0.08), in: Capsule())
+        .contentShape(Capsule())
+        .onHover { hovering = $0 }
+        .onTapGesture { state.openCommandBar() }
+        .help("Search apps, styles and actions")
+    }
+}
+
+/// A bar rising from the bottom edge: rounded top corners, and concave flares
+/// where it meets the edge so it reads as part of the screen, not a floating pill.
+struct EdgeBubble: InsettableShape {
+    var radius: CGFloat
+    var flare: CGFloat
+    var inset: CGFloat = 0
+    static let flareSize: CGFloat = 14
+
+    func path(in rect: CGRect) -> Path {
+        let r = rect.insetBy(dx: inset, dy: 0)
+        let top = r.minY + inset, bottom = r.maxY
+        let left = r.minX + flare, right = r.maxX - flare
+        let radius = min(self.radius, (bottom - top) / 2)
+        var p = Path()
+        p.move(to: CGPoint(x: r.minX, y: bottom))
+        p.addArc(tangent1End: CGPoint(x: left, y: bottom), tangent2End: CGPoint(x: left, y: top), radius: flare)
+        p.addArc(tangent1End: CGPoint(x: left, y: top), tangent2End: CGPoint(x: right, y: top), radius: radius)
+        p.addArc(tangent1End: CGPoint(x: right, y: top), tangent2End: CGPoint(x: right, y: bottom), radius: radius)
+        p.addArc(tangent1End: CGPoint(x: right, y: bottom), tangent2End: CGPoint(x: r.maxX, y: bottom), radius: flare)
+        p.addLine(to: CGPoint(x: r.maxX, y: bottom))
+        p.closeSubpath()
+        return p
+    }
+
+    func inset(by amount: CGFloat) -> EdgeBubble {
+        var copy = self
+        copy.inset += amount
+        return copy
     }
 }
 

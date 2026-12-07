@@ -61,6 +61,24 @@ enum SnapshotTool {
                     write(rep, to: options.out.appendingPathComponent("picker.png"))
                     print("✓ picker")
                 }
+                // Command bar: empty (suggestions) and with a query, over the active wallpaper.
+                for (name, query) in [("command", ""), ("command-search", "sp")] {
+                    let model = CommandBarModel()
+                    model.sources = CommandSources(apps: AppCatalog.scan(), styles: state.styles.styles,
+                                                   activeStyleID: state.styles.activeID,
+                                                   suggested: state.dock.pinnedItems.map(\.path))
+                    model.query = query
+                    let style = state.styles.active
+                    let view = ZStack {
+                        WallpaperView(style: style)
+                        Color.black.opacity(0.25)   // stands in for the blur the real panel has
+                        CommandBarView(model: model, run: { _ in }, close: {})
+                    }.injecting(state)
+                    if let rep = render(view, size: CGSize(width: 900, height: 600), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("\(name).png"))
+                        print("✓ \(name)")
+                    }
+                }
             }
         }
 
@@ -200,7 +218,7 @@ private struct SnapshotScene: View {
         ZStack(alignment: .bottom) {
             HomeScreenView(isPrimaryDisplay: true)
             if style.dockShape != .autoHide {
-                DockView(onSize: { _ in }).padding(.bottom, 4)
+                DockView(onSize: { _ in }).padding(.bottom, style.dockShape.isEdge ? 0 : 4)
             }
         }
         .overlay(alignment: .top) {

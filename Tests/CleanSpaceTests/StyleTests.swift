@@ -20,7 +20,7 @@ struct StylePresetTests {
 
     @Test func minimalMatchesTheReferenceLook() {
         let minimal = StylePresets.all.first { $0.id == "minimal" }!
-        #expect(minimal.dockShape == .taskbar)
+        #expect(minimal.dockShape == .edge)
         #expect(minimal.headline == .weekday)
         #expect(minimal.look == .frost)
         let layout = StylePresets.layout(for: "minimal", columns: 14, rows: 7)

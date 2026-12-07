@@ -9,15 +9,19 @@ enum WidgetLook: String, Codable, CaseIterable, Identifiable {
 }
 
 enum DockShape: String, Codable, CaseIterable, Identifiable {
-    case floating, taskbar, autoHide
+    case edge, autoHide, floating, taskbar
     var id: String { rawValue }
     var title: String {
         switch self {
+        case .edge: "Edge"
+        case .autoHide: "Edge, auto-hide"
         case .floating: "Floating"
         case .taskbar: "Taskbar"
-        case .autoHide: "Auto-hide"
         }
     }
+
+    /// Edge shapes sit flush on the bottom of the screen and grow out of it.
+    var isEdge: Bool { self == .edge || self == .autoHide }
 }
 
 enum Headline: String, Codable, CaseIterable, Identifiable {
@@ -103,7 +107,7 @@ enum StylePresets {
         Style(id: "minimal", name: "Minimal", symbol: "circle.dotted",
               tagline: "Calm and quiet. Just the essentials.",
               wallpaper: .duskLake, dim: 0, look: .frost, accentHex: "#F5F5F7", font: .standard,
-              headline: .weekday, dockShape: .taskbar, hideMenuBar: true, isBuiltIn: true),
+              headline: .weekday, dockShape: .edge, hideMenuBar: true, isBuiltIn: true),
         Style(id: "focus", name: "Focus", symbol: "brain.head.profile",
               tagline: "Study mode: a timer, your tasks, no distractions.",
               wallpaper: .sage, dim: 0, look: .frost, accentHex: "#2E9E5B", font: .rounded,
@@ -112,15 +116,15 @@ enum StylePresets {
         Style(id: "media", name: "Media", symbol: "play.tv",
               tagline: "Sit back. Watch and listen.",
               wallpaper: .cinema, dim: 0, look: .dark, accentHex: "#FF375F", font: .rounded,
-              headline: .none, dockShape: .floating, hideMenuBar: true, isBuiltIn: true),
+              headline: .none, dockShape: .edge, hideMenuBar: true, isBuiltIn: true),
         Style(id: "gaming", name: "Gaming", symbol: "gamecontroller",
               tagline: "Your games, front and center.",
               wallpaper: .neonGrid, dim: 0, look: .neon, accentHex: "#00E5FF", font: .mono,
-              headline: .none, dockShape: .floating, hideMenuBar: true, isBuiltIn: true),
+              headline: .none, dockShape: .edge, hideMenuBar: true, isBuiltIn: true),
         Style(id: "work", name: "Work", symbol: "briefcase",
               tagline: "Everything you need for the day.",
               wallpaper: .skyPaper, dim: 0, look: .glass, accentHex: "#0A84FF", font: .standard,
-              headline: .none, dockShape: .floating, hideMenuBar: false, isBuiltIn: true),
+              headline: .none, dockShape: .edge, hideMenuBar: false, isBuiltIn: true),
     ]
 
     static let defaultID = "minimal"

@@ -60,6 +60,7 @@ final class AppState: ObservableObject {
     var openSettings: () -> Void = {}
     var runSetup: () -> Void = {}
     var openStylePicker: () -> Void = {}
+    var openCommandBar: () -> Void = {}
 
     /// Off for tools like `--snapshot` that must never change the Mac's settings.
     var systemSideEnabled = true
@@ -98,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var dock: DockController?
     private var drawer: AppDrawerController?
     private var picker: StylePickerController?
+    private var commandBar: CommandBarController?
     private let setup = SetupWindowController()
     private let settingsWindow = SettingsWindowController()
     private var styleEdits: AnyCancellable?
@@ -121,6 +123,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         picker.anchorY = { [weak dock] in dock?.barTop ?? 120 }
         picker.onVisibilityChange = { [weak dock] open in dock?.setPinnedOpen(open) }
         self.picker = picker
+
+        let commandBar = CommandBarController(state: state)
+        self.commandBar = commandBar
+        state.openCommandBar = { [weak commandBar] in commandBar?.toggle() }
+        GlobalHotKey.shared.action = { [weak commandBar] in commandBar?.toggle() }
+        GlobalHotKey.shared.register(HotKeyChoice.current)
 
         state.openDrawer = { [weak self] in self?.drawer?.toggle() }
         state.openStylePicker = { [weak self] in self?.picker?.toggle() }

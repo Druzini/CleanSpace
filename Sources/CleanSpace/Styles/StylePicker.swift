@@ -200,12 +200,21 @@ struct StylePreview: View {
                     .offset(x: rect.minX, y: rect.minY)
                 }
                 // Dock silhouette
-                let dockW = style.dockShape == .taskbar ? w * 0.6 : w * 0.42
-                Capsule()
-                    .fill(style.look == .light ? Color.white.opacity(0.8) : Color.black.opacity(0.45))
-                    .overlay(Capsule().strokeBorder(style.look == .neon ? style.accent : .white.opacity(0.3), lineWidth: 0.6))
-                    .frame(width: dockW, height: h * 0.07)
-                    .offset(x: (w - dockW) / 2, y: h * (style.dockShape == .autoHide ? 0.97 : 0.9))
+                let edge = style.dockShape.isEdge
+                let dockW = style.dockShape == .taskbar || edge ? w * 0.6 : w * 0.42
+                let dockH = h * 0.07
+                Group {
+                    if edge {
+                        EdgeBubble(radius: 3, flare: 2)
+                            .fill(style.look == .light ? Color.white.opacity(0.8) : Color.black.opacity(0.45))
+                    } else {
+                        Capsule()
+                            .fill(style.look == .light ? Color.white.opacity(0.8) : Color.black.opacity(0.45))
+                            .overlay(Capsule().strokeBorder(style.look == .neon ? style.accent : .white.opacity(0.3), lineWidth: 0.6))
+                    }
+                }
+                .frame(width: dockW, height: dockH)
+                .offset(x: (w - dockW) / 2, y: style.dockShape == .autoHide ? h - dockH * 0.3 : (edge ? h - dockH : h * 0.9))
             }
         }
     }

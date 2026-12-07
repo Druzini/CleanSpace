@@ -68,6 +68,8 @@ final class DockModel: ObservableObject {
     private var activeStyleID = StylePresets.defaultID
     /// The user's own Dock apps; every style starts from this list.
     private var basePinned: [String]
+    /// Which apps the user uses in each style (feeds the command bar).
+    let usage = AppUsage()
 
     init() {
         defaults.register(defaults: [Keys.size: 52.0, Keys.magnify: true])
@@ -79,6 +81,7 @@ final class DockModel: ObservableObject {
             pinnedByStyle = saved
         }
         pinned = basePinned
+        migrateIfNeeded()
 
         let center = NSWorkspace.shared.notificationCenter
         for name in [NSWorkspace.didLaunchApplicationNotification, NSWorkspace.didTerminateApplicationNotification] {
@@ -86,6 +89,15 @@ final class DockModel: ObservableObject {
                 MainActor.assumeIsolated { self?.refreshRunning() }
             })
         }
+        observers.append(center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil,
+                                            queue: .main) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            let path = app?.bundleURL.map { DockOrdering.normalize($0.path) }
+            MainActor.assumeIsolated {
+                guard let self, let path, app?.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+                self.usage.record(path, style: self.activeStyleID)
+            }
+        })
         refreshRunning()
     }
 
@@ -158,10 +170,20 @@ final class DockModel: ObservableObject {
     }
 
     static func initialApps(for styleID: String, base: [String]) -> [String] {
-        let extras = StylePresets.dockExtras(for: styleID).compactMap {
-            NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0).map { DockOrdering.normalize($0.path) }
+        DockDefaults.apps(for: styleID, base: base, browser: DockDefaults.defaultBrowser(),
+                          extras: DockDefaults.installedExtras(for: styleID), info: DockDefaults.info)
+    }
+
+    /// Version 1 gave every style a copy of the whole Dock. Styles whose list
+    /// was never edited get the new, style-specific defaults.
+    private func migrateIfNeeded() {
+        guard defaults.integer(forKey: Keys.version) < 2 else { return }
+        for (style, apps) in pinnedByStyle
+        where apps == DockDefaults.legacyApps(for: style, base: basePinned, extras: DockDefaults.installedExtras(for: style)) {
+            pinnedByStyle[style] = nil
         }
-        return DockOrdering.insert(extras, before: nil, into: base)
+        defaults.set(2, forKey: Keys.version)
+        save()
     }
 
     private func save() {
@@ -173,5 +195,6 @@ final class DockModel: ObservableObject {
         static let byStyle = "dock.pinnedByStyle"
         static let size = "dock.iconSize"
         static let magnify = "dock.magnify"
+        static let version = "dock.pinnedVersion"
     }
 }

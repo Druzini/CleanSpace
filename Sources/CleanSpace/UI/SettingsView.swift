@@ -67,6 +67,14 @@ private struct DockSettings: View {
                 Toggle("Magnify on hover", isOn: $dock.magnify)
             }
 
+            Section {
+                CommandShortcutPicker()
+            } header: {
+                Text("Command Bar")
+            } footer: {
+                Text("Opens search for apps, Styles, actions and the web from anywhere.")
+            }
+
             Section("Pinned Apps") {
                 ForEach(dock.pinned, id: \.self) { path in
                     HStack {
@@ -287,5 +295,25 @@ private struct LicenseSettings: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+
+private struct CommandShortcutPicker: View {
+    @State private var choice = HotKeyChoice.current
+    @State private var taken = !GlobalHotKey.shared.isRegistered
+
+    var body: some View {
+        Picker("Shortcut", selection: $choice) {
+            ForEach(HotKeyChoice.allCases) { Text($0.label).tag($0) }
+        }
+        .onChange(of: choice) { _, new in
+            HotKeyChoice.current = new
+            taken = !GlobalHotKey.shared.register(new)
+        }
+        if taken {
+            Text("Another app already uses \(choice.label). Pick a different shortcut.")
+                .font(.caption).foregroundStyle(.red)
+        }
     }
 }

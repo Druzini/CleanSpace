@@ -33,8 +33,11 @@ final class AppCatalog: ObservableObject {
             let key = bundle.bundleIdentifier ?? path
             guard seen.insert(key).inserted else { return }
             let info = bundle.infoDictionary ?? [:]
-            let category = (info["LSApplicationCategoryType"] as? String).map(categoryName)
-                ?? (utilityHint ? "Utilities" : "Other")
+            // Web apps installed from Chrome ("Install app") live in ~/Applications/Chrome Apps.
+            let isChromeApp = bundle.bundleIdentifier?.hasPrefix("com.google.Chrome.app.") == true
+                || path.contains("/Chrome Apps")
+            let category = isChromeApp ? "Chrome Apps"
+                : (info["LSApplicationCategoryType"] as? String).map(categoryName) ?? (utilityHint ? "Utilities" : "Other")
             result.append(AppEntry(path: path, name: DockOrdering.displayName(path), category: category,
                                    bundleID: bundle.bundleIdentifier))
         }
@@ -45,8 +48,8 @@ final class AppCatalog: ObservableObject {
                 let path = "\(root)/\(item)"
                 if item.hasSuffix(".app") {
                     add(path, utilityHint: root.hasSuffix("Utilities"))
-                } else if root == "/Applications", item != "Utilities" {
-                    // One level of vendor folders, e.g. /Applications/Microsoft Office/…
+                } else if root == "/Applications" || root == "\(home)/Applications", item != "Utilities" {
+                    // One level of folders, e.g. /Applications/Microsoft Office/… or ~/Applications/Chrome Apps/…
                     for sub in (try? fm.contentsOfDirectory(atPath: path)) ?? [] where sub.hasSuffix(".app") {
                         add("\(path)/\(sub)", utilityHint: false)
                     }

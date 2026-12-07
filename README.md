@@ -14,7 +14,8 @@ CleanSpace takes over the Mac's desktop. It replaces the Finder desktop, the mac
 
 - **Setup wizard.** On first launch it walks through the Dock, the desktop, permissions and starter widgets. You can run it again from the menu bar.
 - **Full takeover that can be undone.** CleanSpace hides the macOS Dock, Finder's desktop icons and Apple's desktop widgets. It also turns off "click wallpaper to reveal desktop" and auto-hides the menu bar where a Style asks for it. Your original settings are backed up and restored when you quit or turn takeover off.
-- **Dock.** Sits at the bottom with Finder, pinned apps, open apps (marked with a dot) and an All Apps button.
+- **Dock.** Grows out of the bottom edge of the screen: search and weather on the left, then Finder, the Style's apps and open apps (marked with a dot), then battery and clock. Each Style starts with its own apps, picked from your Dock: Focus drops chat, games and media, Media keeps the music and video apps, and Gaming keeps the games.
+- **Command bar.** Press ⌥Space (configurable) to search apps (including Chrome web apps), switch Styles, run actions, open Workspaces and websites, or search Google. Apps you use in the current Style rank first.
   - Drag apps to pin or reorder them. Drop a file on an app to open it there.
   - Icons magnify on hover, and the right-click menu has Keep/Remove/Hide/Quit.
 - **Home screen.** Widgets sit on a grid that snaps into place.

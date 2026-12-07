@@ -315,7 +315,7 @@ struct HomeGridMetrics {
         let top = menuBar + 32
         let headlineTop = max(top, (size.height * 0.09).rounded())
         let gridTop = style.headline == .none ? top : headlineTop + headlineHeight(style.headline) + 28
-        let bottom: CGFloat = style.dockShape == .autoHide ? 40 : 120
+        let bottom: CGFloat = style.dockShape == .autoHide ? 40 : 112
         return (headlineTop, gridTop, bottom)
     }
 
