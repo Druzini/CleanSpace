@@ -90,3 +90,59 @@ struct MiscTests {
         #expect(ClockWidget.greeting(hour: 23) == "Good night")
     }
 }
+
+struct WeatherTests {
+    /// A trimmed Open-Meteo response (UTC+2), as the widget requests it.
+    let json = """
+    {"utc_offset_seconds":7200,
+     "current":{"temperature_2m":21.4,"apparent_temperature":20.1,"weather_code":2,"wind_speed_10m":9.0,"relative_humidity_2m":63,"is_day":0},
+     "hourly":{"time":["2026-12-08T09:00","2026-12-08T10:00","2026-12-08T11:00","2026-12-08T12:00"],
+               "temperature_2m":[18.0,19.5,21.0,22.4],"weather_code":[3,2,61,0],
+               "precipitation_probability":[0,null,55,5],"is_day":[1,1,1,1]},
+     "daily":{"time":["2026-12-08","2026-12-09"],"weather_code":[61,0],
+              "temperature_2m_max":[23.0,25.5],"temperature_2m_min":[14.2,15.0],
+              "precipitation_probability_max":[60,null]}}
+    """
+
+    @Test func parsesTheForecastFromTheCurrentHourOn() throws {
+        // 10:30 local (UTC+2) → the 10:00 hour is "now", 09:00 is gone.
+        let now = ISO8601DateFormatter().date(from: "2026-12-08T08:30:00Z")!
+        let r = try WeatherParser.parse(Data(json.utf8), place: "Haifa", fahrenheit: false, now: now)
+        #expect(r.place == "Haifa")
+        #expect(r.temperature == 21.4 && r.humidity == 63 && !r.isDay)
+        #expect(r.hours.map(\.temperature) == [19.5, 21.0, 22.4])
+        #expect(r.hours.map(\.rain) == [0, 55, 5])          // a missing probability reads as 0
+        #expect(r.days.count == 2 && r.days[1].rain == 0)
+        #expect(r.today?.high == 23.0 && r.today?.low == 14.2)
+    }
+
+    @Test func automaticLocationStartsFromTheTimeZone() {
+        #expect(WeatherLocator.city(fromTimeZone: "Asia/Jerusalem") == "Jerusalem")
+        #expect(WeatherLocator.city(fromTimeZone: "America/New_York") == "New York")
+        #expect(WeatherLocator.city(fromTimeZone: "America/Argentina/Buenos_Aires") == "Buenos Aires")
+        #expect(WeatherLocator.city(fromTimeZone: "UTC") == nil)
+        #expect(WeatherLocator.city(fromTimeZone: "Etc/GMT+2") == nil)
+        #expect(WeatherSource(city: "  ") == .automatic)
+        #expect(WeatherSource(city: " Paris ") == .city("Paris"))
+    }
+
+    @Test func unitsFollowTheSettingOrTheMac() {
+        #expect(WeatherUnits.fahrenheit(setting: "f"))
+        #expect(!WeatherUnits.fahrenheit(setting: "c"))
+        #expect(WeatherUnits.fahrenheit(setting: "") == (Locale.current.measurementSystem == .us))
+    }
+
+    @Test func nightUsesMoonSymbols() {
+        #expect(WeatherCode.describe(0, isDay: false).symbol == "moon.stars.fill")
+        #expect(WeatherCode.describe(2, isDay: false).symbol == "cloud.moon.fill")
+        #expect(WeatherCode.describe(3, isDay: false).symbol == "cloud.fill")
+    }
+
+    @Test func dayRangesSitOnTheWeeksScale() {
+        let span = TemperatureColor.span(low: 15, high: 25, weekLow: 10, weekHigh: 30)
+        #expect(span == 0.25...0.75)
+        // Out-of-range values are clamped; a flat week doesn't divide by zero.
+        #expect(TemperatureColor.span(low: 5, high: 40, weekLow: 10, weekHigh: 30) == 0...1)
+        #expect(TemperatureColor.span(low: 20, high: 20, weekLow: 20, weekHigh: 20) == 0...0)
+    }
+}

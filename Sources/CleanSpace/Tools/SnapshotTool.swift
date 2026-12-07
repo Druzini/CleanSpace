@@ -82,6 +82,36 @@ enum SnapshotTool {
                         print("✓ \(name)")
                     }
                 }
+                // Weather widget: every size, both units, and its loading and failure states.
+                do {
+                    let report = WeatherReport.sample()
+                    let card = { (size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: .weather, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: state.styles.active)
+                        HStack(alignment: .top, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.small, AnyView(WeatherContent(report: report, size: .small, locationHint: {})))
+                                card(.small, AnyView(WeatherFailureView(failure: .offline, retry: {}, useLocation: {})))
+                            }
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.medium, AnyView(WeatherContent(report: report, size: .medium)))
+                                card(.medium, AnyView(WeatherContent(report: report, size: .medium).redacted(reason: .placeholder)))
+                                card(.medium, AnyView(WeatherFailureView(failure: .noLocation, retry: {}, useLocation: {})))
+                            }
+                            card(.large, AnyView(WeatherContent(report: report, size: .large)))
+                            card(.large, AnyView(WeatherContent(report: .sample(fahrenheit: true, place: "New York"), size: .large, stale: true)))
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1500, height: 620), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("weather.png"))
+                        print("✓ weather")
+                    }
+                }
                 // App menu strip beside the Dock: menu titles, then "File" opened inside the strip.
                 let titles = ["File", "Edit", "View", "History", "Bookmarks", "Profiles", "Tab", "Window", "Help"]
                     .enumerated().map { AppMenuItem(id: $0.offset, title: $0.element, hasSubmenu: true) }

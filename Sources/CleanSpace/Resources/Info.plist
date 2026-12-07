@@ -32,6 +32,10 @@
     <string>CleanSpace files organized Desktop items into Documents/CleanSpace.</string>
     <key>NSAppleEventsUsageDescription</key>
     <string>The Now Playing widget shows and controls what's playing in Spotify or Music.</string>
+    <key>NSLocationUsageDescription</key>
+    <string>The Weather widget shows the forecast where you are.</string>
+    <key>NSLocationWhenInUseUsageDescription</key>
+    <string>The Weather widget shows the forecast where you are.</string>
     <key>NSCalendarsFullAccessUsageDescription</key>
     <string>The Calendar widget shows your upcoming events.</string>
     <key>NSCalendarsUsageDescription</key>

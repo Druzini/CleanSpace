@@ -8,5 +8,8 @@
     <!-- Hardened Runtime needs this for the Now Playing widget (AppleScript to Spotify/Music). -->
     <key>com.apple.security.automation.apple-events</key>
     <true/>
+    <!-- Hardened Runtime needs this for the Weather widget's precise location (optional, asked from the widget). -->
+    <key>com.apple.security.personal-information.location</key>
+    <true/>
 </dict>
 </plist>

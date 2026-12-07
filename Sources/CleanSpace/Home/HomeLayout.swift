@@ -447,11 +447,11 @@ final class HomeStore: ObservableObject {
         scheduleSave()
     }
 
-    /// First city configured in any weather widget (for the taskbar).
-    var weatherCity: (city: String, fahrenheit: Bool)? {
+    /// The first weather widget's place and units (for the taskbar); automatic when there's none.
+    var weatherSetting: (source: WeatherSource, fahrenheit: Bool) {
         let all = layouts.values.flatMap { $0 } + widgets
-        guard let w = all.first(where: { $0.kind == .weather && !$0.string("city").isEmpty }) else { return nil }
-        return (w.string("city"), w.string("units", "c") == "f")
+        let w = all.first(where: { $0.kind == .weather && !$0.string("city").isEmpty }) ?? all.first(where: { $0.kind == .weather })
+        return (WeatherSource(city: w?.string("city") ?? ""), WeatherUnits.fahrenheit(setting: w?.string("units") ?? ""))
     }
 
     /// Called by the home screen with its real size. Tiny sizes (a window
