@@ -8,7 +8,7 @@ let package = Package(
         .executableTarget(
             name: "CleanSpace",
             path: "Sources/CleanSpace",
-            exclude: ["Resources/Info.plist"],
+            exclude: ["Resources/Info.plist", "Resources/CleanSpace.entitlements"],
             swiftSettings: [.enableUpcomingFeature("BareSlashRegexLiterals")]
         ),
         .testTarget(

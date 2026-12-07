@@ -4,11 +4,13 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
+            StylesSettings().tabItem { Label("Styles", systemImage: "paintpalette") }
+            DockSettings().tabItem { Label("Dock", systemImage: "dock.rectangle") }
             WorkspacesSettings().tabItem { Label("Workspaces", systemImage: "square.stack.3d.up") }
             CleanupSettings().tabItem { Label("Cleanup", systemImage: "wand.and.stars") }
             LicenseSettings().tabItem { Label("License", systemImage: "key") }
         }
-        .frame(width: 560, height: 420)
+        .frame(width: 680, height: 520)
     }
 }
 
@@ -16,13 +18,65 @@ struct SettingsView: View {
 
 private struct GeneralSettings: View {
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var state: AppState
+    @EnvironmentObject private var home: HomeStore
 
     var body: some View {
         Form {
-            Toggle("Show CleanSpace desktop", isOn: $settings.desktopLayerEnabled)
-            Toggle("Show clock & greeting", isOn: $settings.showClock)
-            LabeledContent("Dim wallpaper") {
-                Slider(value: $settings.dimWallpaper, in: 0...0.6)
+            Section("Home Screen") {
+                Toggle("Show CleanSpace home screen", isOn: $settings.desktopLayerEnabled)
+                Button("Edit Widgets…") { home.isEditing = true }
+            }
+            Section {
+                Button("Run Setup Again…") { state.runSetup() }
+            }
+        }
+        .formStyle(.grouped)
+    }
+}
+
+// MARK: - Dock
+
+private struct DockSettings: View {
+    @EnvironmentObject private var takeover: SystemTakeover
+    @EnvironmentObject private var dock: DockModel
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("CleanSpace takes over the Dock & desktop", isOn: Binding(
+                    get: { takeover.isEnabled },
+                    set: { $0 ? takeover.enable() : takeover.disable() }))
+                Toggle("Replace the macOS Dock", isOn: Binding(
+                    get: { takeover.hideDock },
+                    set: { takeover.setOptions(hideDock: $0, hideFinderIcons: takeover.hideFinderIcons) }))
+                Toggle("Hide Finder desktop icons", isOn: Binding(
+                    get: { takeover.hideFinderIcons },
+                    set: { takeover.setOptions(hideDock: takeover.hideDock, hideFinderIcons: $0) }))
+            } header: {
+                Text("Takeover")
+            } footer: {
+                Text("Quitting CleanSpace always gives the macOS Dock and desktop icons back.")
+            }
+
+            Section("Appearance") {
+                LabeledContent("Icon size") {
+                    Slider(value: $dock.iconSize, in: 32...80, step: 2)
+                }
+                Toggle("Magnify on hover", isOn: $dock.magnify)
+            }
+
+            Section("Pinned Apps") {
+                ForEach(dock.pinned, id: \.self) { path in
+                    HStack {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable().frame(width: 20, height: 20)
+                        Text(DockOrdering.displayName(path))
+                        Spacer()
+                        Button { dock.unpin(path) } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless)
+                    }
+                }
+                Button("Copy Apps from macOS Dock") { dock.importFromSystemDock() }
             }
         }
         .formStyle(.grouped)
@@ -90,6 +144,7 @@ private struct WorkspaceEditor: View {
                     .onDelete { workspace.apps.remove(atOffsets: $0) }
                 Button("Add App…") { pickApp() }
             }
+            WindowLayoutSection(workspace: $workspace)
         }
         .formStyle(.grouped)
     }
@@ -105,6 +160,76 @@ private struct WorkspaceEditor: View {
                 workspace.apps.append(id)
             }
         }
+    }
+}
+
+private struct WindowLayoutSection: View {
+    @Binding var workspace: Workspace
+    @State private var trusted = WindowManager.isTrusted
+
+    var body: some View {
+        Section {
+            if !trusted {
+                HStack {
+                    Label("CleanSpace needs Accessibility access to move windows.",
+                          systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(.orange)
+                    Spacer()
+                    Button("Grant Access…") { WindowManager.requestAccess() }
+                }
+            }
+
+            LabeledContent("Saved windows") {
+                Text(workspace.windows.isEmpty ? "None" : "\(workspace.windows.count)")
+            }
+            ForEach(Array(workspace.windows.enumerated()), id: \.offset) { _, snap in
+                HStack {
+                    Text(appName(snap.bundleID)).lineLimit(1)
+                    Text(snap.title ?? "").foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Spacer()
+                    Text("\(Int(snap.frame.width))×\(Int(snap.frame.height))")
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+
+            HStack {
+                Button("Capture Layout") {
+                    workspace.windows = WindowManager.capture(bundleIDs: workspace.apps)
+                }
+                .disabled(!trusted || workspace.apps.isEmpty)
+                .help("Save where this workspace's apps' windows are right now")
+
+                Button("Use Everything On Screen") {
+                    let snaps = WindowManager.capture()
+                    workspace.windows = snaps
+                    for id in snaps.map(\.bundleID) where !workspace.apps.contains(id) {
+                        workspace.apps.append(id)
+                    }
+                }
+                .disabled(!trusted)
+                .help("Add every open app to this workspace and save all window positions")
+
+                Spacer()
+                Button("Clear", role: .destructive) { workspace.windows = [] }
+                    .disabled(workspace.windows.isEmpty)
+            }
+        } header: {
+            Text("Window Layout")
+        } footer: {
+            Text("Arrange your windows, then capture. Activating the workspace puts them back.")
+        }
+        .task {
+            // Accessibility can be granted while Settings is open; keep the banner current.
+            while !Task.isCancelled {
+                trusted = WindowManager.isTrusted
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+    }
+
+    private func appName(_ bundleID: String) -> String {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return bundleID }
+        return FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
     }
 }
 

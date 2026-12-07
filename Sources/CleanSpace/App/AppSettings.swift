@@ -1,6 +1,7 @@
 import Foundation
 
-/// User preferences, persisted in UserDefaults.
+/// App-wide preferences, persisted in UserDefaults.
+/// Look and layout live in each Style (see StyleStore).
 @MainActor
 final class AppSettings: ObservableObject {
     private let defaults = UserDefaults.standard
@@ -14,12 +15,8 @@ final class AppSettings: ObservableObject {
         }
     }
 
-    @Published var dimWallpaper: Double {
-        didSet { defaults.set(dimWallpaper, forKey: Keys.dim) }
-    }
-
-    @Published var showClock: Bool {
-        didSet { defaults.set(showClock, forKey: Keys.clock) }
+    @Published var setupCompleted: Bool {
+        didSet { defaults.set(setupCompleted, forKey: Keys.setup) }
     }
 
     /// Folders watched by the Inbox tray.
@@ -30,15 +27,13 @@ final class AppSettings: ObservableObject {
     }
 
     init() {
-        defaults.register(defaults: [Keys.desktopLayer: true, Keys.dim: 0.15, Keys.clock: true])
+        defaults.register(defaults: [Keys.desktopLayer: true])
         desktopLayerEnabled = defaults.bool(forKey: Keys.desktopLayer)
-        dimWallpaper = defaults.double(forKey: Keys.dim)
-        showClock = defaults.bool(forKey: Keys.clock)
+        setupCompleted = defaults.bool(forKey: Keys.setup)
     }
 
     private enum Keys {
         static let desktopLayer = "desktopLayerEnabled"
-        static let dim = "dimWallpaper"
-        static let clock = "showClock"
+        static let setup = "setupCompleted"
     }
 }

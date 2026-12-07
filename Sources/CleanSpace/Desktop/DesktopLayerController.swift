@@ -67,7 +67,7 @@ final class DesktopLayerController {
         window.hasShadow = false
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(
-            rootView: DesktopView(isPrimaryDisplay: isMain).injecting(state)
+            rootView: HomeScreenView(isPrimaryDisplay: isMain).injecting(state)
         )
         return window
     }

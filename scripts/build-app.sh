@@ -29,7 +29,9 @@ cp "Sources/$APP_NAME/Resources/Info.plist" "$APP/Contents/Info.plist"
 [ -f "Assets/AppIcon.icns" ] && cp "Assets/AppIcon.icns" "$APP/Contents/Resources/"
 
 echo "▸ Signing"
-codesign --force --options runtime --timestamp=none --sign "${SIGN_ID:--}" "$APP"
+codesign --force --options runtime --timestamp=none \
+  --entitlements "Sources/$APP_NAME/Resources/$APP_NAME.entitlements" \
+  --sign "${SIGN_ID:--}" "$APP"
 
 lipo -info "$APP/Contents/MacOS/$APP_NAME"
 echo "✓ $APP"

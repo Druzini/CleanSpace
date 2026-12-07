@@ -1,56 +1,96 @@
 # CleanSpace
 
-A macOS desktop workspace that replaces the cluttered Finder desktop with a calm, native surface. It runs as a Universal app on Intel and Apple Silicon, on macOS 14 Sonoma or later.
+CleanSpace takes over the Mac's desktop. It replaces the Finder desktop, the macOS Dock and Launchpad with a home screen of widgets, its own Dock and an app drawer. It runs as a Universal app on Intel and Apple Silicon, on macOS 14 Sonoma or later.
 
 ## What it does
 
-- **Desktop layer.** One full-screen glass layer per display. It sits above the wallpaper and below every window, showing a clock, Workspaces, Recent items and an Inbox.
-- **Clean desktop.** Moves loose Desktop files into `~/Documents/CleanSpace/<Category>` using editable rules. You can undo the last clean.
-- **Workspaces.** Opens a set of apps and links in one click and can hide everything else.
-- **Recent.** Shows running apps and recently used files (from Spotlight).
-- **Inbox tray.** Lists files that arrived in Desktop or Downloads in the last 7 days.
-- **Finder icons toggle.** Hides Finder's own desktop icons so CleanSpace replaces them.
+- **Styles.** Each Style is a complete environment: wallpaper, widget look, font, headline, widget layout, Dock shape and apps, menu bar, and paused apps. Switch from the Dock's Styles button (a strip of live previews: click, 1–9, or ← → Return), the menu bar, or right-click the desktop. Everything is drawn by CleanSpace, so a switch is one animated crossfade.
+  - **Minimal:** a dusk lake wallpaper, a big weekday headline, frosted corner widgets and a taskbar Dock.
+  - **Focus:** a Pomodoro timer and today's tasks. The Dock auto-hides and messaging apps are paused.
+  - **Media:** a dark, cinematic look with Now Playing (Spotify/Music) and media apps in the Dock.
+  - **Gaming:** a neon grid, a game library (games + Steam/GeForce NOW/Epic…) and system stats.
+  - **Work:** a bright look with a full widget layout.
+  - Duplicate any Style and change everything in Settings ▸ Styles, including your own wallpaper image.
+
+- **Setup wizard.** On first launch it walks through the Dock, the desktop, permissions and starter widgets. You can run it again from the menu bar.
+- **Full takeover that can be undone.** CleanSpace hides the macOS Dock, Finder's desktop icons and Apple's desktop widgets. It also turns off "click wallpaper to reveal desktop" and auto-hides the menu bar where a Style asks for it. Your original settings are backed up and restored when you quit or turn takeover off.
+- **Dock.** Sits at the bottom with Finder, pinned apps, open apps (marked with a dot) and an All Apps button.
+  - Drag apps to pin or reorder them. Drop a file on an app to open it there.
+  - Icons magnify on hover, and the right-click menu has Keep/Remove/Hide/Quit.
+- **Home screen.** Widgets sit on a grid that snaps into place.
+  - Right-click the desktop and choose **Edit Home Screen** to drag, resize, configure, tint or remove widgets, or to add new ones.
+  - Widget styles: Glass, Dark or Light.
+- **Widgets:**
+  - Clock, with any time zone
+  - Weather, from Open-Meteo (no API key needed)
+  - Calendar and Reminders, from EventKit
+  - System: CPU, memory, disk, battery and network
+  - Note and To-Do
+  - Workspaces, Recent and Inbox
+  - Focus Timer (Pomodoro), Now Playing and Games
+- **App drawer.** Shows every installed app grouped by category, with search. Press Enter to launch the top match.
+- **Workspaces.** Opens a set of apps and links in one click, can hide everything else, and restores saved window positions (needs Accessibility permission).
+- **Clean desktop.** Moves loose Desktop files into `~/Documents/CleanSpace/<Category>` using rules, with undo.
 - **Licensing.** A 14-day trial plus license-key activation, with a pluggable validator.
-- **Menu bar app.** There is no Dock icon. Controls and Settings open from the menu bar.
 
 ## Build
 
 ```bash
-swift build                 # debug, native arch
-swift run CleanSpace        # run from terminal
 scripts/build-app.sh        # Universal build/CleanSpace.app (ad-hoc signed)
+scripts/test.sh             # unit tests (works with Command Line Tools only)
+swift build                 # quick debug build
 ```
 
-Full Xcode isn't required. To edit in Xcode, open `Package.swift`.
+Run the `.app` bundle rather than `swift run`. EventKit needs the bundle's Info.plist usage descriptions.
+
+## Emergency restore
+
+If CleanSpace crashes while takeover is on, the macOS Dock stays hidden until CleanSpace is launched and quit again. To restore it by hand:
+
+```bash
+defaults delete com.apple.dock autohide-delay; defaults delete com.apple.dock autohide-time-modifier; defaults write com.apple.finder CreateDesktop -bool true; defaults delete -g _HIHideMenuBar; defaults write com.apple.WindowManager StandardHideWidgets -bool false; defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool true; killall Dock Finder WindowManager
+```
 
 ## Layout
 
 ```
 Sources/CleanSpace/
-  App/          entry point, AppDelegate, settings model
-  Desktop/      desktop-level windows + SwiftUI panels
-  Workspaces/   model, JSON store, launcher
-  Cleanup/      rules + DesktopCleaner (with undo)
+  App/          entry point, AppDelegate, AppState, settings
+  Styles/       Style model + presets, wallpapers, picker strip, FocusGuard
+  Setup/        first-run wizard, Settings window
+  System/       takeover (Dock/Finder prefs with backup + restore)
+  Dock/         Dock model + panel
+  Home/         widget grid model, home screen, edit mode, gallery
+  Widgets/      clock, weather, calendar/reminders, system, notes/to-do
+  Drawer/       app catalog + drawer
+  Desktop/      desktop-level windows, shared panels
+  Workspaces/   workspaces, window layouts
+  Cleanup/      rules + DesktopCleaner
   Files/        Inbox monitor, recent apps/files
-  System/       Finder desktop-icon toggle
   Licensing/    trial + license validation
-  UI/           menu bar + Settings
-scripts/build-app.sh
+  UI/           menu bar + Settings tabs
 ```
 
 ## Distribution (direct sales, not the App Store)
 
-The app is **not sandboxed**, because hiding Finder icons and managing other apps' windows need that. Before you ship:
+The app is **not sandboxed**, because changing Dock/Finder preferences and moving other apps' windows need that. Before you ship:
 
 1. Sign it with a Developer ID: `SIGN_ID="Developer ID Application: …" scripts/build-app.sh`
 2. Notarize it with `xcrun notarytool submit … --wait`, then run `xcrun stapler staple`.
 3. Replace `OfflineFormatValidator` with a real license provider.
 4. Add auto-updates (Sparkle) and an app icon (`Assets/AppIcon.icns`).
 
+macOS ties permissions (Accessibility, Calendar) to the code signature. An ad-hoc signed build gets a new identity every time it's rebuilt, so during development you may have to grant them again.
+
+## Known limits
+
+- Maximized windows don't know about the CleanSpace Dock, so they can extend underneath it.
+- The Dock has no badges or window previews. Those need private APIs or Screen Recording permission.
+- The Dock and widgets appear on the primary display only.
+
 ## Roadmap
 
-- Restore window positions per workspace (needs Accessibility permission)
-- Global hotkey and quick search on the desktop
-- Scheduled or automatic cleanup and "older than N days" rules
-- Desktop widgets: notes, calendar, to-dos
-- Separate layouts per display and per Space
+- Automatic Style switching (by time of day or by app)
+- Global hotkey for the app drawer and search
+- Dock auto-hide, Dock on a side edge, folder stacks
+- Scheduled cleanup, "older than N days" rules

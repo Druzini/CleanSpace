@@ -6,30 +6,51 @@ struct MenuBarContent: View {
     @EnvironmentObject private var cleaner: DesktopCleaner
     @EnvironmentObject private var store: WorkspaceStore
     @EnvironmentObject private var license: LicenseManager
-    @State private var finderIconsVisible = FinderDesktopIcons.areVisible
+    @EnvironmentObject private var takeover: SystemTakeover
+    @EnvironmentObject private var home: HomeStore
+    @EnvironmentObject private var styles: StyleStore
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("CleanSpace").font(.headline)
                 Spacer()
                 LicenseBadge(status: license.status)
             }
 
-            Toggle("CleanSpace desktop", isOn: $settings.desktopLayerEnabled)
-            Toggle("Finder desktop icons", isOn: Binding(
-                get: { finderIconsVisible },
-                set: { finderIconsVisible = $0; FinderDesktopIcons.setVisible($0) }))
+            Text("Style").font(.caption).foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 6)], spacing: 6) {
+                ForEach(styles.styles) { style in
+                    Button { state.applyStyle(style.id) } label: {
+                        VStack(spacing: 3) {
+                            Image(systemName: style.symbol).font(.title3)
+                            Text(style.name).font(.caption).lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                        .background(style.id == styles.activeID ? style.accent.opacity(0.3) : Color.secondary.opacity(0.1),
+                                    in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
 
             Divider()
 
+            Toggle("Home screen", isOn: $settings.desktopLayerEnabled)
+            Toggle("Take over Dock & desktop", isOn: Binding(
+                get: { takeover.isEnabled },
+                set: { $0 ? takeover.enable() : takeover.disable() }))
+                .help("Off puts the macOS Dock and Finder icons back")
+
+            Divider()
+
+            Button { state.openDrawer() } label: { Label("All Apps", systemImage: "square.grid.3x3") }
+            Button { home.isEditing = true } label: { Label("Edit Home Screen", systemImage: "square.grid.2x2") }
             Button {
-                let result = cleaner.cleanDesktop()
+                cleaner.cleanDesktop()
                 state.inbox.refresh()
-                NSLog("CleanSpace filed \(result.moves.count) items")
             } label: { Label("Clean Desktop Now", systemImage: "wand.and.stars") }
             .disabled(!license.isUnlocked)
-
             if cleaner.lastResult != nil {
                 Button { cleaner.undoLast() } label: { Label("Undo Last Clean", systemImage: "arrow.uturn.backward") }
             }
@@ -38,15 +59,14 @@ struct MenuBarContent: View {
                 Divider()
                 Text("Workspaces").font(.caption).foregroundStyle(.secondary)
                 ForEach(store.workspaces) { ws in
-                    Button { WorkspaceLauncher.activate(ws) } label: {
-                        Label(ws.name, systemImage: ws.symbol)
-                    }
+                    Button { WorkspaceLauncher.activate(ws) } label: { Label(ws.name, systemImage: ws.symbol) }
                 }
             }
 
             Divider()
             HStack {
-                SettingsLink { Text("Settings…") }
+                Button("Settings…") { state.openSettings() }
+                Button("Setup…") { state.runSetup() }
                 Spacer()
                 Button("Quit") { NSApp.terminate(nil) }
             }

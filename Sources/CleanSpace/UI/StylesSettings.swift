@@ -1,0 +1,189 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// Settings ▸ Styles: pick, create, duplicate and edit styles.
+struct StylesSettings: View {
+    @EnvironmentObject private var styles: StyleStore
+    @EnvironmentObject private var home: HomeStore
+    @EnvironmentObject private var state: AppState
+    @State private var selection: String?
+
+    var body: some View {
+        HSplitView {
+            List(selection: $selection) {
+                ForEach(styles.styles) { style in
+                    HStack {
+                        Label(style.name, systemImage: style.symbol)
+                        Spacer()
+                        if style.id == styles.activeID {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+                        }
+                    }
+                    .tag(style.id)
+                }
+            }
+            .frame(minWidth: 170, maxWidth: 210)
+            .safeAreaInset(edge: .bottom) {
+                HStack {
+                    Button { duplicateSelected() } label: { Image(systemName: "plus.square.on.square") }
+                        .help("Duplicate style")
+                    Button { deleteSelected() } label: { Image(systemName: "minus") }
+                        .disabled(styles.style(selection ?? "")?.isBuiltIn ?? true)
+                        .help("Delete style")
+                    Spacer()
+                }
+                .buttonStyle(.borderless).padding(8)
+            }
+
+            if let id = selection, let index = styles.styles.firstIndex(where: { $0.id == id }) {
+                StyleEditor(style: $styles.styles[index])
+            } else {
+                Text("Select a style").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .onAppear { selection = selection ?? styles.activeID }
+    }
+
+    private func duplicateSelected() {
+        guard let source = selection, let newID = styles.duplicate(source) else { return }
+        home.copyLayout(from: source, to: newID)
+        selection = newID
+    }
+
+    private func deleteSelected() {
+        guard let id = selection else { return }
+        let wasActive = id == styles.activeID
+        styles.delete(id)
+        if wasActive { state.applyStyle(styles.activeID) }
+        selection = styles.activeID
+    }
+}
+
+private struct StyleEditor: View {
+    @Binding var style: Style
+    @EnvironmentObject private var styles: StyleStore
+    @EnvironmentObject private var home: HomeStore
+    @EnvironmentObject private var state: AppState
+
+    var body: some View {
+        Form {
+            Section {
+                StylePreview(style: style, layout: home.layout(for: style.id), columns: home.columns, rows: home.rows)
+                    .frame(height: 170)
+                    .clipShape(RoundedRectangle(cornerRadius: 12))
+                HStack {
+                    TextField("Name", text: $style.name)
+                    TextField("Symbol", text: $style.symbol).frame(width: 150)
+                }
+                TextField("Description", text: $style.tagline)
+                HStack {
+                    if style.id == styles.activeID {
+                        Label("Active", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                    } else {
+                        Button("Switch to This Style") { state.applyStyle(style.id) }
+                            .buttonStyle(.borderedProminent)
+                    }
+                    Spacer()
+                    if style.isBuiltIn {
+                        Button("Restore Defaults") { styles.resetToPreset(style.id) }
+                    }
+                }
+            }
+
+            Section("Wallpaper") {
+                Picker("Scene", selection: $style.wallpaper) {
+                    ForEach(BuiltInWallpaper.allCases) { Text($0.title).tag($0) }
+                }
+                .disabled(style.customWallpaperPath != nil)
+                HStack {
+                    if let path = style.customWallpaperPath {
+                        Text(URL(fileURLWithPath: path).lastPathComponent).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Button("Use Built-in Scene") { style.customWallpaperPath = nil }
+                    } else {
+                        Spacer()
+                    }
+                    Button("Choose Image…") { chooseImage() }
+                }
+                LabeledContent("Dim") { Slider(value: $style.dim, in: 0...0.6) }
+            }
+
+            Section("Look") {
+                Picker("Widgets", selection: $style.look) {
+                    ForEach(WidgetLook.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                ColorPicker("Accent", selection: Binding(
+                    get: { style.accent },
+                    set: { style.accentHex = $0.hexString }), supportsOpacity: false)
+                Picker("Font", selection: $style.font) {
+                    ForEach(StyleFont.allCases) { Text($0.title).tag($0) }
+                }
+                Picker("Headline", selection: $style.headline) {
+                    ForEach(Headline.allCases) { Text($0.title).tag($0) }
+                }
+            }
+
+            Section("Screen") {
+                Picker("Dock", selection: $style.dockShape) {
+                    ForEach(DockShape.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                Toggle("Hide the menu bar (shows when you point at the top)", isOn: $style.hideMenuBar)
+                if style.id == styles.activeID {
+                    Button("Reset Widgets to This Style's Default") { home.resetToPreset() }
+                }
+            }
+
+            Section {
+                ForEach(style.blockedApps, id: \.self) { bundleID in
+                    HStack {
+                        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 18, height: 18)
+                            Text(DockOrdering.displayName(url.path))
+                        } else {
+                            Text(bundleID).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Button { style.blockedApps.removeAll { $0 == bundleID } } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless)
+                    }
+                }
+                HStack {
+                    Button("Add App…") { pickBlockedApps() }
+                    Spacer()
+                    Picker("When opened", selection: $style.blockMode) {
+                        ForEach(BlockMode.allCases) { Text($0.title).tag($0) }
+                    }
+                    .fixedSize()
+                }
+            } header: {
+                Text("Paused Apps")
+            } footer: {
+                Text("While this style is on, these apps are kept out of the way. They come back when you switch styles.")
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    private func chooseImage() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        style.customWallpaperPath = url.path
+    }
+
+    private func pickBlockedApps() {
+        let panel = NSOpenPanel()
+        panel.directoryURL = URL(fileURLWithPath: "/Applications")
+        panel.allowedContentTypes = [.application]
+        panel.allowsMultipleSelection = true
+        guard panel.runModal() == .OK else { return }
+        for url in panel.urls {
+            if let id = Bundle(url: url)?.bundleIdentifier, !style.blockedApps.contains(id) {
+                style.blockedApps.append(id)
+            }
+        }
+    }
+}

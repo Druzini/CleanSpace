@@ -5,10 +5,12 @@ import AppKit
 
 struct WorkspacesPanel: View {
     @EnvironmentObject private var store: WorkspaceStore
+    @EnvironmentObject private var state: AppState
 
     var body: some View {
         GlassPanel(title: "Workspaces", systemImage: "square.stack.3d.up",
-                   accessory: AnyView(SettingsLink { Image(systemName: "plus") }.buttonStyle(.borderless))) {
+                   accessory: AnyView(Button { state.openSettings() } label: { Image(systemName: "plus") }
+                    .buttonStyle(.borderless))) {
             if store.workspaces.isEmpty {
                 EmptyHint(text: "Create a workspace in Settings to launch a set of apps in one click.")
             } else {
@@ -20,14 +22,33 @@ struct WorkspacesPanel: View {
                                     .font(.title2)
                                     .foregroundStyle(workspace.color.swiftUI)
                                 Text(workspace.name).font(.subheadline.weight(.semibold))
-                                Text("\(workspace.apps.count) apps")
-                                    .font(.caption).foregroundStyle(.secondary)
+                                HStack(spacing: 4) {
+                                    Text("\(workspace.apps.count) apps")
+                                    if !workspace.windows.isEmpty {
+                                        Image(systemName: "macwindow.on.rectangle")
+                                            .help("\(workspace.windows.count) saved windows")
+                                    }
+                                }
+                                .font(.caption).foregroundStyle(.secondary)
                             }
                             .padding(12)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
                         }
                         .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Activate") { WorkspaceLauncher.activate(workspace) }
+                            Button("Save Current Window Layout") {
+                                WorkspaceLauncher.captureLayout(of: workspace.id, in: store)
+                            }
+                            if !workspace.windows.isEmpty {
+                                Button("Forget Window Layout") {
+                                    if let i = store.workspaces.firstIndex(where: { $0.id == workspace.id }) {
+                                        store.workspaces[i].windows = []
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

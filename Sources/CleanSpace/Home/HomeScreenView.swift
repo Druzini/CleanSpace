@@ -1,0 +1,440 @@
+import SwiftUI
+
+/// The full-screen home: wallpaper shows through, widgets sit on a snapping grid.
+struct HomeScreenView: View {
+    let isPrimaryDisplay: Bool
+
+    @EnvironmentObject private var styles: StyleStore
+    @EnvironmentObject private var home: HomeStore
+    @EnvironmentObject private var state: AppState
+
+    var body: some View {
+        let style = styles.active
+        GeometryReader { geo in
+            let metrics = HomeGridMetrics(size: geo.size)
+            ZStack(alignment: .topLeading) {
+                WallpaperView(style: style)
+                    .frame(width: geo.size.width, height: geo.size.height)
+                    .id("\(style.id)|\(style.wallpaper.rawValue)|\(style.customWallpaperPath ?? "")|\(style.dim)")
+                    .transition(.opacity)
+                    .contentShape(Rectangle())
+                    .onTapGesture { if home.isEditing { home.showingGallery = false } }
+                    .contextMenu { desktopMenu }
+
+                if isPrimaryDisplay {
+                    if style.headline != .none {
+                        HeadlineView(style: style)
+                            .frame(width: geo.size.width)
+                            .offset(y: geo.size.height * 0.13)
+                            .allowsHitTesting(false)
+                            .transition(.opacity)
+                            .id("headline-\(style.id)")
+                    }
+
+                    if home.isEditing { GridDots(metrics: metrics) }
+
+                    ForEach(home.widgets) { widget in
+                        WidgetContainer(widget: widget, metrics: metrics)
+                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    }
+
+                    if home.isEditing {
+                        EditBar()
+                            .frame(width: geo.size.width)
+                            .offset(y: 34)
+                    }
+                    if home.showingGallery {
+                        WidgetGallery()
+                            .frame(width: geo.size.width, height: geo.size.height)
+                    }
+                }
+            }
+            .onAppear { home.updateGrid(columns: metrics.columns, rows: metrics.rows) }
+            .onChange(of: geo.size) { _, size in
+                let m = HomeGridMetrics(size: size)
+                home.updateGrid(columns: m.columns, rows: m.rows)
+            }
+        }
+        .ignoresSafeArea()
+        .fontDesign(style.font.design)
+        .tint(style.accent)
+        .onExitCommand { home.isEditing = false; home.showingGallery = false }
+    }
+
+    @ViewBuilder private var desktopMenu: some View {
+        Menu("Style") {
+            ForEach(styles.styles) { s in
+                Button { state.applyStyle(s.id) } label: {
+                    if s.id == styles.activeID { Label(s.name, systemImage: "checkmark") } else { Text(s.name) }
+                }
+            }
+        }
+        Divider()
+        Button("Add Widget…") { home.isEditing = true; home.showingGallery = true }
+        Button(home.isEditing ? "Done Editing" : "Edit Home Screen") { home.isEditing.toggle() }
+        Divider()
+        Button("All Apps") { state.openDrawer() }
+        Button("Change Wallpaper…") {
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension")!)
+        }
+        Button("CleanSpace Settings…") { state.openSettings() }
+    }
+}
+
+// MARK: - Widget container (placement, drag, edit chrome)
+
+private struct WidgetContainer: View {
+    let widget: WidgetInstance
+    let metrics: HomeGridMetrics
+
+    @EnvironmentObject private var home: HomeStore
+    @State private var drag: CGSize = .zero
+    @State private var showConfig = false
+
+    var body: some View {
+        let frame = metrics.frame(widget.rect)
+        WidgetCard(widget: widget) {
+            WidgetContent(widget: widget)
+        }
+        .frame(width: frame.width, height: frame.height)
+        .overlay { if home.isEditing { editOverlay } }
+        .scaleEffect(drag == .zero ? 1 : 1.03)
+        .shadow(color: .black.opacity(drag == .zero ? 0 : 0.3), radius: 16, y: 8)
+        .offset(x: frame.minX + drag.width, y: frame.minY + drag.height)
+        .zIndex(drag == .zero ? 0 : 1)
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: widget.rect)
+        .popover(isPresented: $showConfig, arrowEdge: .trailing) {
+            WidgetConfigView(widget: widget)
+        }
+        .contextMenu {
+            Button("Edit Widget…") { showConfig = true }
+            Menu("Size") { sizeButtons }
+            Button(home.isEditing ? "Done Editing" : "Edit Home Screen") { home.isEditing.toggle() }
+            Divider()
+            Button("Remove Widget", role: .destructive) { home.remove(widget.id) }
+        }
+    }
+
+    private var editOverlay: some View {
+        ZStack(alignment: .topLeading) {
+            // Captures drags so widget content doesn't react while editing.
+            Color.white.opacity(0.001)
+                .contentShape(Rectangle())
+                .gesture(DragGesture()
+                    .onChanged { drag = $0.translation }
+                    .onEnded { value in
+                        let dc = Int((value.translation.width / HomeGridMetrics.stride).rounded())
+                        let dr = Int((value.translation.height / HomeGridMetrics.stride).rounded())
+                        home.move(widget.id, col: widget.col + dc, row: widget.row + dr)
+                        drag = .zero
+                    })
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.accentColor.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
+                .allowsHitTesting(false)
+
+            Button { home.remove(widget.id) } label: {
+                Image(systemName: "minus.circle.fill").font(.title2)
+                    .symbolRenderingMode(.palette).foregroundStyle(.white, .red)
+            }
+            .buttonStyle(.plain)
+            .offset(x: -8, y: -8)
+
+            HStack(spacing: 6) {
+                Menu { sizeButtons } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                    .menuStyle(.borderlessButton).fixedSize()
+                Button { showConfig = true } label: { Image(systemName: "slider.horizontal.3") }
+                    .buttonStyle(.borderless)
+            }
+            .padding(6)
+            .background(.regularMaterial, in: Capsule())
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            .offset(x: 8, y: -12)
+        }
+    }
+
+    @ViewBuilder private var sizeButtons: some View {
+        ForEach(widget.kind.sizes, id: \.self) { size in
+            Button {
+                home.resize(widget.id, to: size)
+            } label: {
+                if size == widget.size { Label(size.name, systemImage: "checkmark") } else { Text(size.name) }
+            }
+        }
+    }
+}
+
+/// The widget surface, drawn in the active style's look, with an optional tint.
+struct WidgetCard<Content: View>: View {
+    let widget: WidgetInstance
+    @ViewBuilder var content: Content
+    @EnvironmentObject private var styles: StyleStore
+
+    var body: some View {
+        let style = styles.active
+        let shape = RoundedRectangle(cornerRadius: style.look == .frost ? 20 : 22, style: .continuous)
+        content
+            .padding(14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background { LookSurface(look: style.look, accent: style.accent, shape: shape) }
+            .background((WidgetTint(rawValue: widget.string("tint"))?.color ?? Color.clear).opacity(0.35), in: shape)
+            .clipShape(shape)
+            .overlay { LookBorder(look: style.look, accent: style.accent, shape: shape) }
+            .shadow(color: style.look == .neon ? style.accent.opacity(0.35) : .black.opacity(style.look == .frost ? 0.12 : 0),
+                    radius: style.look == .neon ? 12 : 10, y: style.look == .neon ? 0 : 4)
+            .environment(\.colorScheme, style.look == .light ? .light : .dark)
+    }
+}
+
+/// Fill for widgets and the Dock, per look.
+struct LookSurface<S: InsettableShape>: View {
+    let look: WidgetLook
+    let accent: Color
+    let shape: S
+
+    var body: some View {
+        switch look {
+        case .glass: shape.fill(.ultraThinMaterial)
+        case .frost: shape.fill(.ultraThinMaterial).overlay(shape.fill(Color.white.opacity(0.12)))
+        case .dark: shape.fill(Color.black.opacity(0.58))
+        case .light: shape.fill(Color.white.opacity(0.8))
+        case .neon: shape.fill(Color.black.opacity(0.62)).overlay(shape.fill(accent.opacity(0.06)))
+        }
+    }
+}
+
+struct LookBorder<S: InsettableShape>: View {
+    let look: WidgetLook
+    let accent: Color
+    let shape: S
+
+    var body: some View {
+        switch look {
+        case .frost: shape.strokeBorder(Color.white.opacity(0.38), lineWidth: 0.8)
+        case .neon: shape.strokeBorder(accent.opacity(0.85), lineWidth: 1.2)
+        case .light: shape.strokeBorder(Color.black.opacity(0.06))
+        default: shape.strokeBorder(Color.white.opacity(0.12))
+        }
+    }
+}
+
+/// Big type across the top of the screen (the "WEDNESDAY" look) or a greeting.
+struct HeadlineView: View {
+    let style: Style
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            let color: Color = style.look == .light || style.wallpaper == .sage || style.wallpaper == .skyPaper
+                ? Color.black.opacity(0.72) : .white
+            VStack(spacing: 10) {
+                switch style.headline {
+                case .weekday:
+                    Text(context.date.formatted(.dateTime.weekday(.wide)).uppercased())
+                        .font(.system(size: 78, weight: .light))
+                        .tracking(34)
+                case .greeting:
+                    Text(ClockWidget.greeting(hour: Calendar.current.component(.hour, from: context.date)))
+                        .font(.system(size: 54, weight: .light))
+                    Text(context.date.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+                        .font(.title2.weight(.regular))
+                        .opacity(0.8)
+                case .none:
+                    EmptyView()
+                }
+            }
+            .foregroundStyle(color)
+            .shadow(color: .black.opacity(color == .white ? 0.25 : 0), radius: 12, y: 2)
+            .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+enum WidgetTint: String, CaseIterable, Identifiable {
+    case none = "", blue, purple, pink, red, orange, yellow, green, teal
+    var id: String { rawValue }
+    var title: String { self == .none ? "None" : rawValue.capitalized }
+    var color: Color? {
+        switch self {
+        case .none: nil
+        case .blue: .blue
+        case .purple: .purple
+        case .pink: .pink
+        case .red: .red
+        case .orange: .orange
+        case .yellow: .yellow
+        case .green: .green
+        case .teal: .teal
+        }
+    }
+}
+
+/// Routes a widget instance to its view.
+struct WidgetContent: View {
+    let widget: WidgetInstance
+
+    var body: some View {
+        switch widget.kind {
+        case .clock: ClockWidget(widget: widget)
+        case .weather: WeatherWidget(widget: widget)
+        case .calendar: CalendarWidget(widget: widget)
+        case .reminders: RemindersWidget(widget: widget)
+        case .system: SystemWidget(widget: widget)
+        case .notes: NotesWidget(widget: widget)
+        case .todo: TodoWidget(widget: widget)
+        case .workspaces: WorkspacesPanel()
+        case .recents: RecentsPanel()
+        case .inbox: InboxPanel()
+        case .pomodoro: PomodoroWidget(widget: widget)
+        case .nowPlaying: NowPlayingWidget(widget: widget)
+        case .games: GameLibraryWidget(widget: widget)
+        }
+    }
+}
+
+// MARK: - Edit mode chrome
+
+private struct GridDots: View {
+    let metrics: HomeGridMetrics
+    var body: some View {
+        Canvas { ctx, _ in
+            for c in 0..<metrics.columns {
+                for r in 0..<metrics.rows {
+                    let f = metrics.frame(CellRect(col: c, row: r, w: 1, h: 1))
+                    ctx.fill(Path(roundedRect: f, cornerRadius: 12), with: .color(.white.opacity(0.06)))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+private struct EditBar: View {
+    @EnvironmentObject private var home: HomeStore
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Button { home.showingGallery = true } label: { Label("Add Widget", systemImage: "plus") }
+            Menu("Reset") {
+                Button("Default Layout") { home.resetLayout(kinds: HomeStore.defaultKinds) }
+                Button("Remove All Widgets", role: .destructive) { home.widgets = [] }
+            }
+            .fixedSize()
+            Divider().frame(height: 16)
+            Button("Done") { home.isEditing = false; home.showingGallery = false }
+                .keyboardShortcut(.defaultAction)
+                .buttonStyle(.borderedProminent)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(.regularMaterial, in: Capsule())
+        .environment(\.colorScheme, .dark)
+    }
+}
+
+private struct WidgetGallery: View {
+    @EnvironmentObject private var home: HomeStore
+    @State private var full = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Add a Widget").font(.title2.bold())
+                Spacer()
+                Button { home.showingGallery = false } label: { Image(systemName: "xmark.circle.fill").font(.title2) }
+                    .buttonStyle(.plain).foregroundStyle(.secondary)
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 12)], spacing: 12) {
+                ForEach(WidgetKind.allCases) { kind in
+                    Button {
+                        full = !home.add(kind)
+                        if !full { home.showingGallery = false }
+                    } label: {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Image(systemName: kind.symbol).font(.title).foregroundStyle(.tint)
+                            Text(kind.title).font(.headline)
+                            Text(kind.summary).font(.caption).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, minHeight: 110, alignment: .topLeading)
+                        .background(.quaternary.opacity(0.6), in: RoundedRectangle(cornerRadius: 14))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if full {
+                Text("No room left. Remove or shrink a widget first.").foregroundStyle(.orange)
+            }
+        }
+        .padding(22)
+        .frame(width: 640)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .environment(\.colorScheme, .dark)
+        .shadow(radius: 30)
+    }
+}
+
+// MARK: - Per-widget settings
+
+private struct WidgetConfigView: View {
+    let widget: WidgetInstance
+    @EnvironmentObject private var home: HomeStore
+
+    var body: some View {
+        Form {
+            Section(widget.kind.title) {
+                switch widget.kind {
+                case .clock:
+                    TextField("Label", text: home.binding(widget.id, "label"), prompt: Text("e.g. New York"))
+                    TextField("Time zone", text: home.binding(widget.id, "timezone"), prompt: Text("e.g. America/New_York"))
+                    Toggle("24-hour", isOn: home.boolBinding(widget.id, "24h", default: true))
+                    Toggle("Seconds", isOn: home.boolBinding(widget.id, "seconds", default: false))
+                    Toggle("Greeting", isOn: home.boolBinding(widget.id, "greeting", default: true))
+                case .weather:
+                    TextField("City", text: home.binding(widget.id, "city"), prompt: Text("e.g. Tel Aviv"))
+                    Picker("Units", selection: home.binding(widget.id, "units", default: "c")) {
+                        Text("Celsius").tag("c")
+                        Text("Fahrenheit").tag("f")
+                    }
+                case .calendar:
+                    Picker("Show", selection: home.binding(widget.id, "days", default: "3")) {
+                        Text("Today").tag("1")
+                        Text("3 days").tag("3")
+                        Text("A week").tag("7")
+                    }
+                    Toggle("Month grid (medium size)", isOn: home.boolBinding(widget.id, "month", default: false))
+                case .reminders:
+                    Toggle("Show add field", isOn: home.boolBinding(widget.id, "add", default: true))
+                case .system:
+                    Toggle("CPU", isOn: home.boolBinding(widget.id, "cpu", default: true))
+                    Toggle("Memory", isOn: home.boolBinding(widget.id, "memory", default: true))
+                    Toggle("Disk", isOn: home.boolBinding(widget.id, "disk", default: true))
+                    Toggle("Battery", isOn: home.boolBinding(widget.id, "battery", default: true))
+                    Toggle("Network", isOn: home.boolBinding(widget.id, "network", default: true))
+                case .notes:
+                    Picker("Text size", selection: home.binding(widget.id, "fontSize", default: "14")) {
+                        ForEach(["12", "14", "17", "22", "28"], id: \.self) { Text($0).tag($0) }
+                    }
+                case .todo:
+                    Toggle("Hide completed", isOn: home.boolBinding(widget.id, "hideDone", default: false))
+                    TextField("Title", text: home.binding(widget.id, "title"), prompt: Text("To-Do"))
+                case .pomodoro:
+                    Picker("Focus", selection: home.binding(widget.id, "focus", default: "25")) {
+                        ForEach(["15", "25", "45", "50"], id: \.self) { Text("\($0) min").tag($0) }
+                    }
+                    Picker("Break", selection: home.binding(widget.id, "rest", default: "5")) {
+                        ForEach(["5", "10", "15"], id: \.self) { Text("\($0) min").tag($0) }
+                    }
+                case .workspaces, .recents, .inbox, .nowPlaying, .games:
+                    Text("No options yet.").foregroundStyle(.secondary)
+                }
+            }
+            Section("Appearance") {
+                Picker("Tint", selection: home.binding(widget.id, "tint")) {
+                    ForEach(WidgetTint.allCases) { Text($0.title).tag($0.rawValue) }
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(width: 320)
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}

@@ -12,6 +12,23 @@ struct Workspace: Codable, Identifiable, Hashable {
     var links: [URL] = []
     /// Hide apps that aren't part of this workspace.
     var hideOthers = true
+    /// Saved window positions, restored on activation (needs Accessibility access).
+    var windows: [WindowSnapshot] = []
+}
+
+extension Workspace {
+    /// Tolerant decoding so workspaces saved by older versions still load.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        name = try c.decode(String.self, forKey: .name)
+        symbol = try c.decodeIfPresent(String.self, forKey: .symbol) ?? "briefcase"
+        color = try c.decodeIfPresent(WorkspaceColor.self, forKey: .color) ?? .blue
+        apps = try c.decodeIfPresent([String].self, forKey: .apps) ?? []
+        links = try c.decodeIfPresent([URL].self, forKey: .links) ?? []
+        hideOthers = try c.decodeIfPresent(Bool.self, forKey: .hideOthers) ?? true
+        windows = try c.decodeIfPresent([WindowSnapshot].self, forKey: .windows) ?? []
+    }
 }
 
 enum WorkspaceColor: String, Codable, CaseIterable {
@@ -53,8 +70,8 @@ final class WorkspaceStore: ObservableObject {
     }
 }
 
-/// Activates a workspace: launches its apps, opens its links, optionally hides the rest.
-/// Window positioning (needs Accessibility permission) is a planned follow-up.
+/// Activates a workspace: launches its apps, opens its links, optionally hides
+/// the rest, then moves windows back to their saved layout.
 @MainActor
 enum WorkspaceLauncher {
     static func activate(_ workspace: Workspace) {
@@ -77,5 +94,16 @@ enum WorkspaceLauncher {
                 app.hide()
             }
         }
+
+        if !workspace.windows.isEmpty {
+            Task { await WindowManager.restore(workspace.windows) }
+        }
+    }
+
+    /// Saves the current windows of the workspace's apps into the store.
+    static func captureLayout(of workspaceID: Workspace.ID, in store: WorkspaceStore) {
+        guard WindowManager.isTrusted else { WindowManager.requestAccess(); return }
+        guard let i = store.workspaces.firstIndex(where: { $0.id == workspaceID }) else { return }
+        store.workspaces[i].windows = WindowManager.capture(bundleIDs: store.workspaces[i].apps)
     }
 }

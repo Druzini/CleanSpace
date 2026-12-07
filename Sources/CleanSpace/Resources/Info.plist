@@ -31,6 +31,14 @@
     <key>NSDocumentsFolderUsageDescription</key>
     <string>CleanSpace files organized Desktop items into Documents/CleanSpace.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>CleanSpace restarts Finder when you toggle Desktop icons.</string>
+    <string>The Now Playing widget shows and controls what's playing in Spotify or Music.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>The Calendar widget shows your upcoming events.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>The Calendar widget shows your upcoming events.</string>
+    <key>NSRemindersFullAccessUsageDescription</key>
+    <string>The Reminders widget shows and completes your reminders.</string>
+    <key>NSRemindersUsageDescription</key>
+    <string>The Reminders widget shows and completes your reminders.</string>
 </dict>
 </plist>
