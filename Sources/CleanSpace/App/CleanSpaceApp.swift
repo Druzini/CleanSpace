@@ -107,6 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var styleEdits: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        Log.app.notice("launch: accessibility \(AXIsProcessTrusted() ? "trusted" : "missing", privacy: .public)")
         state.inbox.start(folders: state.settings.inboxFolders)
         state.recents.start()
         state.catalog.reload()
