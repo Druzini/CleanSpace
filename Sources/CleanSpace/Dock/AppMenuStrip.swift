@@ -274,6 +274,9 @@ final class AppMenuStripController {
     private var observers: [NSObjectProtocol] = []
     private var settings: AnyCancellable?
     private var style: AnyCancellable?
+    private var trustTimer: Timer?
+    private var trusted = AXIsProcessTrusted()
+    private var showingPermission: Bool?
 
     /// Narrower than this and the strip isn't worth showing.
     nonisolated static let minimumWidth: CGFloat = 220
@@ -295,6 +298,19 @@ final class AppMenuStripController {
         observers.append(NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.layout() }
         })
+        // macOS doesn't announce an Accessibility grant, so look every 2 seconds;
+        // the menus appear as soon as it's allowed, no relaunch.
+        trustTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.checkTrust() }
+        }
+        frontAppChanged(NSWorkspace.shared.frontmostApplication)
+    }
+
+    private func checkTrust() {
+        let now = AXIsProcessTrusted()
+        guard now != trusted else { return }
+        trusted = now
+        Log.app.notice("accessibility \(now ? "granted" : "missing", privacy: .public)")
         frontAppChanged(NSWorkspace.shared.frontmostApplication)
     }
 
@@ -324,7 +340,8 @@ final class AppMenuStripController {
 
     /// Called when the Dock moves, resizes, hides or goes full screen.
     func layout() {
-        guard state.dock.showsAppMenu, AXIsProcessTrusted(), !model.topLevel.isEmpty,
+        let needsPermission = !AXIsProcessTrusted()
+        guard state.dock.showsAppMenu, needsPermission || !model.topLevel.isEmpty,
               let reserved = dock.reservedHeight, let dockFrame = dock.barFrame,
               let screen = NSScreen.screens.first,
               let frame = Self.frame(screen: screen.frame, dockFrame: dockFrame, reserved: reserved) else {
@@ -333,16 +350,23 @@ final class AppMenuStripController {
         }
         if panel == nil { panel = makePanel() }
         guard let panel else { return }
-        if panel.frame != frame || panel.contentView == nil { rebuild(height: frame.height) }
+        if panel.frame != frame || panel.contentView == nil || showingPermission != needsPermission {
+            showingPermission = needsPermission
+            rebuild(height: frame.height)
+        }
         panel.setFrame(frame, display: true)
         panel.orderFrontRegardless()
     }
 
     private func rebuild(height: CGFloat? = nil) {
         guard let panel else { return }
-        let view = AppMenuStripView(model: model, style: state.styles.active, height: height ?? panel.frame.height)
-        let host = NSHostingView(rootView: view)
-        host.sizingOptions = []
+        let style = state.styles.active
+        let height = height ?? panel.frame.height
+        let host: NSView = showingPermission == true
+            ? NSHostingView(rootView: AccessibilityNeededView(style: style))
+            : NSHostingView(rootView: AppMenuStripView(model: model, style: style, height: height))
+        (host as? NSHostingView<AccessibilityNeededView>)?.sizingOptions = []
+        (host as? NSHostingView<AppMenuStripView>)?.sizingOptions = []
         panel.contentView = host
     }
 
@@ -358,6 +382,35 @@ final class AppMenuStripController {
         panel.hidesOnDeactivate = false
         panel.becomesKeyOnlyIfNeeded = true
         return panel
+    }
+}
+
+/// Shown in the strip while CleanSpace can't use Accessibility: without it
+/// windows slide under the Dock and app menus can't be read.
+struct AccessibilityNeededView: View {
+    let style: Style
+
+    var body: some View {
+        let shape = EdgeBubble(radius: 18, flare: EdgeBubble.flareSize)
+        HStack(spacing: 12) {
+            Image(systemName: "hand.raised.fill").font(.system(size: 18)).foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Allow Accessibility").font(.system(size: 13, weight: .semibold))
+                Text("Keeps windows above the Dock and shows app menus here.")
+                    .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
+            }
+            Spacer(minLength: 6)
+            Button("Open Settings") { WindowManager.requestAccess() }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+        }
+        .padding(.leading, 14 + EdgeBubble.flareSize)
+        .padding(.trailing, 10 + EdgeBubble.flareSize)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(DockSurface(style: style, shape: shape))
+        .fontDesign(style.font.design)
+        .tint(style.accent)
+        .environment(\.colorScheme, LookTokens(style: style).scheme)
     }
 }
 

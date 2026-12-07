@@ -121,7 +121,7 @@ final class DockController {
         let now = FullScreenDetector.frontAppIsFullScreen()
         guard now != isFullScreen else { return }
         isFullScreen = now
-        Log.app.notice("dock: full screen \(now ? "on" : "off")")
+        Log.app.notice("dock: full screen \(now ? "on" : "off", privacy: .public)")
         updateMode()
     }
 
@@ -196,13 +196,33 @@ final class DockController {
     }
 }
 
-/// Is the front app showing a full-screen window on the main display?
+/// Is the main display showing a full-screen space?
+@MainActor
 enum FullScreenDetector {
-    @MainActor
+    /// An invisible window that joins every Space except full-screen ones (no
+    /// .fullScreenAuxiliary). When the main display shows a full-screen app the
+    /// probe isn't on the active Space. Needs no permission.
+    private static let probe: NSWindow = {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1, height: 1),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        window.hasShadow = false
+        window.level = .normal - 1
+        window.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenNone]
+        return window
+    }()
+
     static func frontAppIsFullScreen() -> Bool {
+        guard let main = NSScreen.screens.first else { return false }
+        if probe.screen != main || !probe.isVisible {
+            probe.setFrameOrigin(NSPoint(x: main.frame.minX, y: main.frame.minY))
+            probe.orderFrontRegardless()
+        }
+        if !probe.isOnActiveSpace { return true }
         guard let app = NSWorkspace.shared.frontmostApplication,
-              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
-              let main = NSScreen.screens.first else { return false }
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return false }
         if AXIsProcessTrusted() {
             let element = AXUIElementCreateApplication(app.processIdentifier)
             var focused: CFTypeRef?
