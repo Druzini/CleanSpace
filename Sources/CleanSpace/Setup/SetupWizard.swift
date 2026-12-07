@@ -146,7 +146,7 @@ struct SetupWizardView: View {
                    subtitle: "Each Style is a whole environment: wallpaper, widgets, Dock and focus rules. Switch anytime from the Dock's Styles button.") {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 176), spacing: 12)], spacing: 12) {
                 ForEach(styles.styles) { style in
-                    StyleCard(style: style, layout: home.layout(for: style.id), columns: home.columns, rows: home.rows,
+                    StyleCard(style: style, layout: home.layout(for: style.id), screen: home.previewScreen,
                               isActive: style.id == chosenStyle, isHighlighted: false, number: nil)
                         .onTapGesture { chosenStyle = style.id }
                 }

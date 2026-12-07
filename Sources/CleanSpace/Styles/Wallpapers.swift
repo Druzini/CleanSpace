@@ -29,6 +29,26 @@ enum WallpaperCache {
         images[path] = image
         return image
     }
+
+    private static var luminances: [String: Double] = [:]
+
+    /// Average brightness of the image, 0…1 (sampled at 16×16, cached).
+    static func luminance(_ path: String) -> Double? {
+        if let cached = luminances[path] { return cached }
+        guard let cg = image(path)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        var pixels = [UInt8](repeating: 0, count: 16 * 16 * 4)
+        guard let ctx = CGContext(data: &pixels, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 64,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 16, height: 16))
+        var total = 0.0
+        for i in stride(from: 0, to: pixels.count, by: 4) {
+            total += 0.2126 * Double(pixels[i]) + 0.7152 * Double(pixels[i + 1]) + 0.0722 * Double(pixels[i + 2])
+        }
+        let value = total / (256 * 255)
+        luminances[path] = value
+        return value
+    }
 }
 
 struct BuiltInWallpaperView: View {

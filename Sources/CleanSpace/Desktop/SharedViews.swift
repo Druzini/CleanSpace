@@ -24,7 +24,7 @@ struct WidgetHeader<Accessory: View>: View {
     var body: some View {
         HStack {
             Label(title, systemImage: systemImage)
-                .font(.subheadline.weight(.semibold))
+                .font(Typo.header)
                 .foregroundStyle(.secondary)
             Spacer()
             accessory
@@ -35,5 +35,34 @@ struct WidgetHeader<Accessory: View>: View {
 extension WidgetHeader where Accessory == EmptyView {
     init(title: String, systemImage: String) {
         self.init(title: title, systemImage: systemImage) { EmptyView() }
+    }
+}
+
+/// The one way a widget says "nothing here yet": a quiet symbol, a short line
+/// and at most one action. Centered, and it shrinks to fit small widgets.
+struct WidgetEmptyState: View {
+    let symbol: String
+    let title: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
+
+    var body: some View {
+        VStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.system(size: 22, weight: .light))
+                .foregroundStyle(.tertiary)
+            Text(title)
+                .font(Typo.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .minimumScaleFactor(0.8)
+            if let actionTitle, let action {
+                Button(actionTitle, action: action)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }

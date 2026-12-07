@@ -11,7 +11,7 @@ struct HomeScreenView: View {
     var body: some View {
         let style = styles.active
         GeometryReader { geo in
-            let metrics = HomeGridMetrics(size: geo.size)
+            let metrics = HomeGridMetrics(size: geo.size, style: style)
             ZStack(alignment: .topLeading) {
                 WallpaperView(style: style)
                     .frame(width: geo.size.width, height: geo.size.height)
@@ -25,7 +25,7 @@ struct HomeScreenView: View {
                     if style.headline != .none {
                         HeadlineView(style: style)
                             .frame(width: geo.size.width)
-                            .offset(y: geo.size.height * 0.13)
+                            .offset(y: metrics.headlineTop)
                             .allowsHitTesting(false)
                             .transition(.opacity)
                             .id("headline-\(style.id)")
@@ -49,10 +49,11 @@ struct HomeScreenView: View {
                     }
                 }
             }
-            .onAppear { home.updateGrid(columns: metrics.columns, rows: metrics.rows) }
-            .onChange(of: geo.size) { _, size in
-                let m = HomeGridMetrics(size: size)
-                home.updateGrid(columns: m.columns, rows: m.rows)
+            .onAppear { home.updateScreen(geo.size) }
+            .onChange(of: geo.size) { _, size in home.updateScreen(size) }
+            // Editing the style (headline, menu bar, Dock shape) changes the grid zone.
+            .onChange(of: [metrics.columns, metrics.rows]) { _, grid in
+                if HomeGridMetrics.isUsable(geo.size) { home.updateGrid(columns: grid[0], rows: grid[1]) }
             }
         }
         .ignoresSafeArea()
@@ -93,10 +94,9 @@ private struct WidgetContainer: View {
 
     var body: some View {
         let frame = metrics.frame(widget.rect)
-        WidgetCard(widget: widget) {
+        WidgetCard(widget: widget, size: frame.size) {
             WidgetContent(widget: widget)
         }
-        .frame(width: frame.width, height: frame.height)
         .overlay { if home.isEditing { editOverlay } }
         .scaleEffect(drag == .zero ? 1 : 1.03)
         .shadow(color: .black.opacity(drag == .zero ? 0 : 0.3), radius: 16, y: 8)
@@ -166,22 +166,28 @@ private struct WidgetContainer: View {
 /// The widget surface, drawn in the active style's look, with an optional tint.
 struct WidgetCard<Content: View>: View {
     let widget: WidgetInstance
+    /// The card's exact size. Content is laid out inside it and clipped, so a
+    /// widget can never spill over its neighbours or off the screen.
+    let size: CGSize
     @ViewBuilder var content: Content
     @EnvironmentObject private var styles: StyleStore
 
     var body: some View {
         let style = styles.active
-        let shape = RoundedRectangle(cornerRadius: style.look == .frost ? 20 : 22, style: .continuous)
+        let tokens = LookTokens(style: style)
+        let shape = RoundedRectangle(cornerRadius: tokens.cornerRadius, style: .continuous)
         content
-            .padding(14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(width: max(0, size.width - 2 * LookTokens.padding), height: max(0, size.height - 2 * LookTokens.padding),
+                   alignment: .topLeading)
+            .clipped()
+            .padding(LookTokens.padding)
+            .frame(width: size.width, height: size.height)
             .background { LookSurface(look: style.look, accent: style.accent, shape: shape) }
             .background((WidgetTint(rawValue: widget.string("tint"))?.color ?? Color.clear).opacity(0.35), in: shape)
             .clipShape(shape)
             .overlay { LookBorder(look: style.look, accent: style.accent, shape: shape) }
-            .shadow(color: style.look == .neon ? style.accent.opacity(0.35) : .black.opacity(style.look == .frost ? 0.12 : 0),
-                    radius: style.look == .neon ? 12 : 10, y: style.look == .neon ? 0 : 4)
-            .environment(\.colorScheme, style.look == .light ? .light : .dark)
+            .shadow(color: tokens.shadowColor, radius: tokens.shadowRadius, y: tokens.shadowY)
+            .environment(\.colorScheme, tokens.scheme)
     }
 }
 
@@ -190,11 +196,12 @@ struct LookSurface<S: InsettableShape>: View {
     let look: WidgetLook
     let accent: Color
     let shape: S
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         switch look {
         case .glass: shape.fill(.ultraThinMaterial)
-        case .frost: shape.fill(.ultraThinMaterial).overlay(shape.fill(Color.white.opacity(0.12)))
+        case .frost: shape.fill(.ultraThinMaterial).overlay(shape.fill(Color.white.opacity(scheme == .light ? 0.28 : 0.12)))
         case .dark: shape.fill(Color.black.opacity(0.58))
         case .light: shape.fill(Color.white.opacity(0.8))
         case .neon: shape.fill(Color.black.opacity(0.62)).overlay(shape.fill(accent.opacity(0.06)))
@@ -209,7 +216,7 @@ struct LookBorder<S: InsettableShape>: View {
 
     var body: some View {
         switch look {
-        case .frost: shape.strokeBorder(Color.white.opacity(0.38), lineWidth: 0.8)
+        case .frost: shape.strokeBorder(Color.white.opacity(0.45), lineWidth: 0.8)
         case .neon: shape.strokeBorder(accent.opacity(0.85), lineWidth: 1.2)
         case .light: shape.strokeBorder(Color.black.opacity(0.06))
         default: shape.strokeBorder(Color.white.opacity(0.12))
@@ -223,8 +230,7 @@ struct HeadlineView: View {
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            let color: Color = style.look == .light || style.wallpaper == .sage || style.wallpaper == .skyPaper
-                ? Color.black.opacity(0.72) : .white
+            let color = LookTokens(style: style).headline
             VStack(spacing: 10) {
                 switch style.headline {
                 case .weekday:

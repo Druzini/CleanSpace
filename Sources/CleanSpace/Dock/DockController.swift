@@ -154,7 +154,7 @@ struct DockView: View {
         .fixedSize()
         .fontDesign(style.font.design)
         .tint(style.accent)
-        .environment(\.colorScheme, style.look == .light ? .light : .dark)
+        .environment(\.colorScheme, LookTokens(style: style).scheme)
         .background(GeometryReader { geo in
             Color.clear
                 .onAppear { onSize(geo.size) }
@@ -297,7 +297,7 @@ private struct DockSurface<S: InsettableShape>: View {
 
     var body: some View {
         ZStack {
-            VisualEffect(material: style.look == .light ? .popover : .hudWindow).clipShape(shape)
+            VisualEffect(material: LookTokens(style: style).isLightSurface ? .popover : .hudWindow).clipShape(shape)
             LookSurface(look: style.look == .glass ? .glass : style.look, accent: style.accent, shape: shape)
                 .opacity(style.look == .glass ? 0 : 0.7)
             LookBorder(look: style.look, accent: style.accent, shape: shape)

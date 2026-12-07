@@ -68,7 +68,7 @@ private struct StyleEditor: View {
     var body: some View {
         Form {
             Section {
-                StylePreview(style: style, layout: home.layout(for: style.id), columns: home.columns, rows: home.rows)
+                StylePreview(style: style, layout: home.layout(for: style.id), screen: home.previewScreen)
                     .frame(height: 170)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
                 HStack {

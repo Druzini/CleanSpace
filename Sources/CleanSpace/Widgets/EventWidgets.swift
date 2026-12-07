@@ -137,7 +137,7 @@ struct CalendarWidget: View {
             if !service.hasCalendar {
                 AccessPrompt(text: "Show your upcoming events.") { Task { await service.requestCalendar() } }
             } else if visible.isEmpty {
-                Text("No upcoming events").font(.callout).foregroundStyle(.secondary)
+                Text("Nothing else today").font(.callout).foregroundStyle(.secondary)
             } else {
                 ForEach(groups, id: \.0) { day, rows in
                     Text(dayTitle(day)).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -270,9 +270,6 @@ struct AccessPrompt: View {
     let text: String
     let request: () -> Void
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(text).font(.callout).foregroundStyle(.secondary)
-            Button("Allow Access…", action: request).controlSize(.small)
-        }
+        WidgetEmptyState(symbol: "lock", title: text, actionTitle: "Allow Access…", action: request)
     }
 }

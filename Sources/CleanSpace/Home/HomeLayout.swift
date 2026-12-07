@@ -112,19 +112,100 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+/// Where a widget is pinned. Positions are stored relative to an anchor, so a
+/// layout keeps its shape on any screen size: a widget in the bottom-right
+/// corner stays in the bottom-right corner.
+enum AxisAnchor: String, Codable, Hashable {
+    case start, center, end
+
+    /// Cell position for an item of `length` cells, `offset` cells from this anchor.
+    func position(offset: Int, length: Int, count: Int) -> Int {
+        switch self {
+        case .start: offset
+        case .end: count - length - offset
+        case .center: (count - length) / 2 + offset
+        }
+    }
+
+    /// The anchor nearest to an item, by which third of the axis its middle is in.
+    static func nearest(position: Int, length: Int, count: Int) -> (AxisAnchor, Int) {
+        let mid = Double(position) + Double(length) / 2
+        let third = Double(count) / 3
+        if mid < third { return (.start, position) }
+        if mid > 2 * third { return (.end, count - length - position) }
+        return (.center, position - (count - length) / 2)
+    }
+}
+
 struct WidgetInstance: Codable, Identifiable, Hashable {
     var id = UUID()
     var kind: WidgetKind
+    /// Resolved cell position on the current grid.
     var col: Int
     var row: Int
     var size: WidgetSize
     /// Per-widget settings (city, time zone, note text…), all as strings.
     var config: [String: String] = [:]
+    /// The intent behind `col`/`row`: anchor and offset (in cells) on each axis.
+    var anchorX: AxisAnchor = .start
+    var anchorY: AxisAnchor = .start
+    var offsetX = 0
+    var offsetY = 0
+
+    init(id: UUID = UUID(), kind: WidgetKind, col: Int, row: Int, size: WidgetSize, config: [String: String] = [:]) {
+        self.id = id
+        self.kind = kind
+        self.col = col
+        self.row = row
+        self.size = size
+        self.config = config
+        offsetX = col
+        offsetY = row
+    }
+
+    /// A widget pinned to an anchor. `col`/`row` are filled in by `resolve`.
+    init(kind: WidgetKind, size: WidgetSize, x: AxisAnchor, _ dx: Int, y: AxisAnchor, _ dy: Int,
+         config: [String: String] = [:]) {
+        self.init(kind: kind, col: 0, row: 0, size: size, config: config)
+        anchorX = x; offsetX = dx
+        anchorY = y; offsetY = dy
+    }
 
     var rect: CellRect { CellRect(col: col, row: row, w: size.w, h: size.h) }
 
     func string(_ key: String, _ fallback: String = "") -> String { config[key] ?? fallback }
     func bool(_ key: String, _ fallback: Bool) -> Bool { config[key].map { $0 == "1" } ?? fallback }
+
+    /// Places the widget on a grid from its anchor (clamped to the grid).
+    mutating func resolve(columns: Int, rows: Int) {
+        col = min(max(0, anchorX.position(offset: offsetX, length: size.w, count: columns)), max(0, columns - size.w))
+        row = min(max(0, anchorY.position(offset: offsetY, length: size.h, count: rows)), max(0, rows - size.h))
+    }
+
+    /// Re-derives the anchor from the current position (after a drag or resize).
+    mutating func reanchor(columns: Int, rows: Int) {
+        (anchorX, offsetX) = AxisAnchor.nearest(position: col, length: size.w, count: columns)
+        (anchorY, offsetY) = AxisAnchor.nearest(position: row, length: size.h, count: rows)
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, col, row, size, config, anchorX, anchorY, offsetX, offsetY
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        kind = try c.decode(WidgetKind.self, forKey: .kind)
+        col = try c.decode(Int.self, forKey: .col)
+        row = try c.decode(Int.self, forKey: .row)
+        size = try c.decode(WidgetSize.self, forKey: .size)
+        config = try c.decodeIfPresent([String: String].self, forKey: .config) ?? [:]
+        // Layouts saved before anchors were pinned to the top-left corner.
+        anchorX = try c.decodeIfPresent(AxisAnchor.self, forKey: .anchorX) ?? .start
+        anchorY = try c.decodeIfPresent(AxisAnchor.self, forKey: .anchorY) ?? .start
+        offsetX = try c.decodeIfPresent(Int.self, forKey: .offsetX) ?? col
+        offsetY = try c.decodeIfPresent(Int.self, forKey: .offsetY) ?? row
+    }
 }
 
 enum HomeGrid {
@@ -148,6 +229,12 @@ enum HomeGrid {
             }
         }
         return nil
+    }
+
+    /// Resolves every widget's anchor on this grid, then fixes any collisions.
+    static func resolved(_ widgets: [WidgetInstance], columns: Int, rows: Int) -> [WidgetInstance] {
+        let placed = widgets.map { w -> WidgetInstance in var w = w; w.resolve(columns: columns, rows: rows); return w }
+        return normalized(placed, columns: columns, rows: rows)
     }
 
     /// Re-places widgets that no longer fit (e.g. a smaller display), keeping
@@ -176,14 +263,23 @@ enum HomeGrid {
 }
 
 /// Converts between grid cells and points for a given screen size.
+///
+/// The screen is split into zones: the menu bar (when shown), the headline,
+/// the widget grid and the Dock. Widgets live only in the grid zone, so they
+/// can never cover the headline or sit under the Dock.
 struct HomeGridMetrics {
     static let cell: CGFloat = 76
     static let gap: CGFloat = 16
     static var stride: CGFloat { cell + gap }
+    /// Smallest size treated as a real screen. Windows report tiny sizes while
+    /// they're being set up; a layout placed then would be wrong everywhere.
+    static let minimumScreen = CGSize(width: 640, height: 480)
 
     let origin: CGPoint
     let columns: Int
     let rows: Int
+    /// Top of the headline, when the style has one.
+    var headlineTop: CGFloat
 
     init(size: CGSize, top: CGFloat = 56, bottom: CGFloat = 130, side: CGFloat = 40) {
         let s = Self.stride
@@ -191,6 +287,36 @@ struct HomeGridMetrics {
         rows = max(4, Int((size.height - top - bottom + Self.gap) / s))
         let usedWidth = CGFloat(columns) * s - Self.gap
         origin = CGPoint(x: ((size.width - usedWidth) / 2).rounded(), y: top)
+        headlineTop = top
+    }
+
+    /// Zones for a style: menu bar, headline and Dock space are kept clear.
+    init(size: CGSize, style: Style) {
+        let zones = Self.zones(size: size, style: style)
+        self.init(size: size, top: zones.gridTop, bottom: zones.bottom)
+        headlineTop = zones.headlineTop
+    }
+
+    static func isUsable(_ size: CGSize) -> Bool {
+        size.width >= minimumScreen.width && size.height >= minimumScreen.height
+    }
+
+    /// Height of each headline kind, matching HeadlineView's type sizes.
+    static func headlineHeight(_ headline: Headline) -> CGFloat {
+        switch headline {
+        case .none: 0
+        case .weekday: 96
+        case .greeting: 104
+        }
+    }
+
+    static func zones(size: CGSize, style: Style) -> (headlineTop: CGFloat, gridTop: CGFloat, bottom: CGFloat) {
+        let menuBar: CGFloat = style.hideMenuBar ? 0 : 24
+        let top = menuBar + 32
+        let headlineTop = max(top, (size.height * 0.09).rounded())
+        let gridTop = style.headline == .none ? top : headlineTop + headlineHeight(style.headline) + 28
+        let bottom: CGFloat = style.dockShape == .autoHide ? 40 : 120
+        return (headlineTop, gridTop, bottom)
     }
 
     func frame(_ r: CellRect) -> CGRect {
@@ -226,9 +352,20 @@ final class HomeStore: ObservableObject {
     private let fileURL: URL
     private var saveTask: Task<Void, Never>?
 
-    static let defaultKinds: [WidgetKind] = [.clock, .weather, .system, .calendar, .reminders, .todo, .notes, .inbox]
+    nonisolated static let defaultKinds: [WidgetKind] = [.clock, .weather, .system, .calendar, .reminders, .todo, .notes, .inbox]
 
-    private struct HomeFile: Codable { var layouts: [String: [WidgetInstance]] }
+    /// `version` 2 added anchors. Older files may hold layouts that were placed
+    /// before the screen size was known (see `migrate`).
+    private struct HomeFile: Codable {
+        var layouts: [String: [WidgetInstance]]
+        var version: Int?
+    }
+    static let fileVersion = 2
+
+    /// The screen the layout is shown on; nil until the home screen reports it.
+    private(set) var screenSize: CGSize?
+    /// Resolves style ids to styles (for per-style zones). Set by AppState.
+    var styleLookup: (String) -> Style? = { id in StylePresets.all.first { $0.id == id } }
 
     init(fileURL: URL? = nil) {
         let dir = AppEnvironment.dataDirectory()
@@ -236,6 +373,7 @@ final class HomeStore: ObservableObject {
         if let data = try? Data(contentsOf: self.fileURL) {
             if let file = try? JSONDecoder().decode(HomeFile.self, from: data) {
                 layouts = file.layouts
+                if (file.version ?? 1) < Self.fileVersion { layouts = Self.migrate(layouts) }
             } else if let legacy = try? JSONDecoder().decode([WidgetInstance].self, from: data) {
                 layouts = ["work": legacy]   // pre-Styles layout becomes the Work style
             }
@@ -243,10 +381,48 @@ final class HomeStore: ObservableObject {
         widgets = layouts[activeStyleID] ?? []
     }
 
-    /// A style's saved layout, or its preset if it has never been shown.
-    func layout(for styleID: String) -> [WidgetInstance] {
-        layouts[styleID] ?? StylePresets.layout(for: styleID, columns: columns, rows: rows)
+    /// Version 1 placed built-in presets before the screen size was known, so
+    /// they ended up squeezed into the top-left corner. Built-in layouts the
+    /// user never changed (same widgets as the preset) go back to the preset,
+    /// which is now anchored; their settings (note text, city…) carry over.
+    static func migrate(_ old: [String: [WidgetInstance]]) -> [String: [WidgetInstance]] {
+        var result = old
+        for preset in StylePresets.all {
+            guard let saved = old[preset.id] else { continue }
+            let fresh = StylePresets.anchoredLayout(for: preset.id)
+            guard saved.map(\.kind.rawValue).sorted() == fresh.map(\.kind.rawValue).sorted() else { continue }
+            var pool = saved
+            result[preset.id] = fresh.map { widget in
+                var w = widget
+                if let i = pool.firstIndex(where: { $0.kind == w.kind }) {
+                    w.config.merge(pool[i].config) { _, user in user }
+                    w.id = pool[i].id
+                    pool.remove(at: i)
+                }
+                return w
+            }
+        }
+        return result
     }
+
+    /// A style's saved layout, or its preset, resolved on that style's grid.
+    func layout(for styleID: String) -> [WidgetInstance] {
+        let grid = grid(for: styleID)
+        if let saved = layouts[styleID] {
+            return HomeGrid.resolved(saved, columns: grid.columns, rows: grid.rows)
+        }
+        return StylePresets.layout(for: styleID, columns: grid.columns, rows: grid.rows)
+    }
+
+    /// Grid size a style gets on the current screen (styles differ: headline, menu bar, Dock).
+    func grid(for styleID: String) -> (columns: Int, rows: Int) {
+        guard let size = screenSize, let style = styleLookup(styleID) else { return (columns, rows) }
+        let m = HomeGridMetrics(size: size, style: style)
+        return (m.columns, m.rows)
+    }
+
+    /// Screen size used for previews (the real one once known).
+    var previewScreen: CGSize { screenSize ?? CGSize(width: 1440, height: 900) }
 
     /// Swaps in another style's layout. Wrap in `withAnimation` for a crossfade.
     func activate(styleID: String) {
@@ -254,6 +430,9 @@ final class HomeStore: ObservableObject {
         isEditing = false
         showingGallery = false
         activeStyleID = styleID
+        let grid = grid(for: styleID)
+        columns = grid.columns
+        rows = grid.rows
         widgets = gridKnown ? layout(for: styleID) : (layouts[styleID] ?? [])
     }
 
@@ -275,7 +454,16 @@ final class HomeStore: ObservableObject {
         return (w.string("city"), w.string("units", "c") == "f")
     }
 
-    /// Called by the home screen when the display size is known or changes.
+    /// Called by the home screen with its real size. Tiny sizes (a window
+    /// still being set up) are ignored so nothing is placed on a bogus grid.
+    func updateScreen(_ size: CGSize) {
+        guard HomeGridMetrics.isUsable(size) else { return }
+        screenSize = size
+        let grid = grid(for: activeStyleID)
+        updateGrid(columns: grid.columns, rows: grid.rows)
+    }
+
+    /// Sets the grid and re-places widgets from their anchors.
     func updateGrid(columns: Int, rows: Int) {
         let first = !gridKnown
         guard first || columns != self.columns || rows != self.rows else { return }
@@ -286,8 +474,8 @@ final class HomeStore: ObservableObject {
             widgets = layout(for: activeStyleID)
             return
         }
-        let normalized = HomeGrid.normalized(widgets, columns: columns, rows: rows)
-        if normalized != widgets { widgets = normalized }
+        let resolved = HomeGrid.resolved(widgets, columns: columns, rows: rows)
+        if resolved != widgets { widgets = resolved }
     }
 
     func resetLayout(kinds: [WidgetKind]) {
@@ -295,7 +483,9 @@ final class HomeStore: ObservableObject {
         for kind in kinds {
             for size in kind.sizes {
                 if let slot = HomeGrid.firstFreeSlot(for: size, among: result, columns: columns, rows: rows) {
-                    result.append(WidgetInstance(kind: kind, col: slot.col, row: slot.row, size: size))
+                    var w = WidgetInstance(kind: kind, col: slot.col, row: slot.row, size: size)
+                    w.reanchor(columns: columns, rows: rows)
+                    result.append(w)
                     break
                 }
             }
@@ -307,7 +497,9 @@ final class HomeStore: ObservableObject {
     func add(_ kind: WidgetKind) -> Bool {
         for size in kind.sizes {
             if let slot = HomeGrid.firstFreeSlot(for: size, among: widgets, columns: columns, rows: rows) {
-                widgets.append(WidgetInstance(kind: kind, col: slot.col, row: slot.row, size: size))
+                var w = WidgetInstance(kind: kind, col: slot.col, row: slot.row, size: size)
+                w.reanchor(columns: columns, rows: rows)
+                widgets.append(w)
                 return true
             }
         }
@@ -328,6 +520,7 @@ final class HomeStore: ObservableObject {
               HomeGrid.isFree(target, among: widgets, ignoring: id) else { return false }
         widgets[i].col = col
         widgets[i].row = row
+        widgets[i].reanchor(columns: columns, rows: rows)
         return true
     }
 
@@ -339,12 +532,14 @@ final class HomeStore: ObservableObject {
         if HomeGrid.fits(inPlace, columns: columns, rows: rows),
            HomeGrid.isFree(inPlace, among: widgets, ignoring: id) {
             widgets[i].size = size
+            widgets[i].reanchor(columns: columns, rows: rows)
             return true
         }
         let others = widgets.filter { $0.id != id }
         guard let slot = HomeGrid.firstFreeSlot(for: size, among: others, columns: columns, rows: rows) else { return false }
         widgets[i].size = size
         (widgets[i].col, widgets[i].row) = slot
+        widgets[i].reanchor(columns: columns, rows: rows)
         return true
     }
 
@@ -377,7 +572,7 @@ final class HomeStore: ObservableObject {
     }
 
     func saveNow() {
-        guard let data = try? JSONEncoder().encode(HomeFile(layouts: layouts)) else { return }
+        guard let data = try? JSONEncoder().encode(HomeFile(layouts: layouts, version: Self.fileVersion)) else { return }
         try? data.write(to: fileURL, options: .atomic)
     }
 }

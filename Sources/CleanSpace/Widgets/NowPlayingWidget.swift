@@ -108,23 +108,26 @@ struct NowPlayingWidget: View {
             if let track = player.track {
                 content(track)
             } else if let needs = player.needsPermission {
-                VStack(alignment: .leading, spacing: 6) {
-                    WidgetHeader(title: "Now Playing", systemImage: "music.note")
-                    Text("Allow CleanSpace to control \(needs.appName) in System Settings ▸ Privacy & Security ▸ Automation.")
-                        .font(.caption).foregroundStyle(.secondary)
+                WidgetEmptyState(symbol: "lock", title: "Allow CleanSpace to control \(needs.appName)",
+                                 actionTitle: "Open Settings") {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
                 }
             } else {
-                VStack(alignment: .leading, spacing: 6) {
-                    WidgetHeader(title: "Now Playing", systemImage: "music.note")
-                    Spacer()
-                    Image(systemName: "music.note").font(.largeTitle).foregroundStyle(.tertiary)
-                    Text("Nothing playing").font(.callout).foregroundStyle(.secondary)
-                }
+                WidgetEmptyState(symbol: "music.note", title: "Nothing playing",
+                                 actionTitle: widget.size == .small ? nil : "Open Music") { Self.openPlayer() }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { player.attach() }
         .onDisappear { player.detach() }
+    }
+
+    /// Spotify if installed, otherwise Music.
+    private static func openPlayer() {
+        let ws = NSWorkspace.shared
+        guard let url = ws.urlForApplication(withBundleIdentifier: "com.spotify.client")
+                ?? ws.urlForApplication(withBundleIdentifier: "com.apple.Music") else { return }
+        ws.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration())
     }
 
     @ViewBuilder private func content(_ t: NowPlaying.Track) -> some View {

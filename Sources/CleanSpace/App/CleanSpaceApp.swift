@@ -51,6 +51,10 @@ final class AppState: ObservableObject {
     let styles = StyleStore()
     let focusGuard = FocusGuard()
 
+    init() {
+        home.styleLookup = { [styles] id in styles.style(id) }
+    }
+
     // Wired up by AppDelegate.
     var openDrawer: () -> Void = {}
     var openSettings: () -> Void = {}

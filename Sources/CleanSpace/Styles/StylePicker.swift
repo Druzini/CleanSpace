@@ -87,8 +87,7 @@ struct StylePickerStrip: View {
     var body: some View {
         HStack(spacing: 14) {
             ForEach(Array(styles.styles.enumerated()), id: \.element.id) { index, style in
-                StyleCard(style: style, layout: home.layout(for: style.id),
-                          columns: home.columns, rows: home.rows,
+                StyleCard(style: style, layout: home.layout(for: style.id), screen: home.previewScreen,
                           isActive: style.id == styles.activeID,
                           isHighlighted: index == highlighted,
                           number: index < 9 ? index + 1 : nil)
@@ -139,15 +138,14 @@ struct StylePickerStrip: View {
 struct StyleCard: View {
     let style: Style
     let layout: [WidgetInstance]
-    let columns: Int
-    let rows: Int
+    let screen: CGSize
     let isActive: Bool
     let isHighlighted: Bool
     let number: Int?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            StylePreview(style: style, layout: layout, columns: columns, rows: rows)
+            StylePreview(style: style, layout: layout, screen: screen)
                 .frame(width: 176, height: 110)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -170,32 +168,34 @@ struct StyleCard: View {
 struct StylePreview: View {
     let style: Style
     let layout: [WidgetInstance]
-    let columns: Int
-    let rows: Int
+    /// The real screen size, so the preview uses the exact same geometry.
+    let screen: CGSize
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, h = geo.size.height
-            // Same proportions as HomeGridMetrics: content area minus menu bar and Dock.
-            let top = h * 0.07, bottom = h * 0.16, side = w * 0.03
-            let cellW = (w - 2 * side) / CGFloat(max(columns, 1))
-            let cellH = (h - top - bottom) / CGFloat(max(rows, 1))
+            let scale = w / max(screen.width, 1)
+            let metrics = HomeGridMetrics(size: screen, style: style)
             ZStack(alignment: .topLeading) {
                 WallpaperView(style: style).frame(width: w, height: h)
-                if style.headline == .weekday {
-                    Text(Date.now.formatted(.dateTime.weekday(.wide)).uppercased())
-                        .font(.system(size: 9, weight: .light)).tracking(4)
-                        .foregroundStyle(.white)
-                        .frame(width: w).offset(y: h * 0.13)
+                if style.headline != .none {
+                    Text(style.headline == .weekday
+                         ? Date.now.formatted(.dateTime.weekday(.wide)).uppercased()
+                         : ClockWidget.greeting(hour: Calendar.current.component(.hour, from: .now)))
+                        .font(.system(size: (style.headline == .weekday ? 78 : 54) * scale, weight: .light))
+                        .tracking(style.headline == .weekday ? 34 * scale : 0)
+                        .foregroundStyle(LookTokens(style: style).headline)
+                        .frame(width: w).offset(y: metrics.headlineTop * scale)
                 }
                 ForEach(layout) { widget in
-                    let rect = CGRect(x: side + CGFloat(widget.col) * cellW + 1, y: top + CGFloat(widget.row) * cellH + 1,
-                                      width: CGFloat(widget.size.w) * cellW - 2, height: CGFloat(widget.size.h) * cellH - 2)
+                    let f = metrics.frame(widget.rect)
+                    let rect = CGRect(x: f.minX * scale, y: f.minY * scale, width: f.width * scale, height: f.height * scale)
                     let shape = RoundedRectangle(cornerRadius: 3, style: .continuous)
                     ZStack {
                         LookSurface(look: style.look, accent: style.accent, shape: shape)
                         LookBorder(look: style.look, accent: style.accent, shape: shape)
                     }
+                    .environment(\.colorScheme, LookTokens(style: style).scheme)
                     .frame(width: rect.width, height: rect.height)
                     .offset(x: rect.minX, y: rect.minY)
                 }

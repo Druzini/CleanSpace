@@ -101,7 +101,7 @@ enum SnapshotTool {
 
     /// One line per render: grid size and any widget that doesn't fit.
     private static func report(state: AppState, size: CGSize) -> String {
-        let metrics = HomeGridMetrics(size: size)
+        let metrics = HomeGridMetrics(size: size, style: state.styles.active)
         let bad = state.home.widgets.filter { !HomeGrid.fits($0.rect, columns: metrics.columns, rows: metrics.rows) }
         var line = "grid \(metrics.columns)x\(metrics.rows), \(state.home.widgets.count) widgets"
         if !bad.isEmpty { line += "  ⚠️ outside grid: " + bad.map(\.kind.rawValue).joined(separator: ", ") }

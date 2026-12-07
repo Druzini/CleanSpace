@@ -125,57 +125,77 @@ enum StylePresets {
 
     static let defaultID = "minimal"
 
-    /// Default widget layout for a style, placed relative to the grid size.
+    /// Default widget layout for a style, resolved on a grid. Widgets that can't
+    /// be placed (a very small screen) are left out.
     static func layout(for id: String, columns c: Int, rows r: Int) -> [WidgetInstance] {
-        func w(_ kind: WidgetKind, _ size: WidgetSize, _ col: Int, _ row: Int, _ config: [String: String] = [:]) -> WidgetInstance {
-            WidgetInstance(kind: kind, col: col, row: row, size: size, config: config)
+        let anchored = anchoredLayout(for: id)
+        if anchored.isEmpty { return fillLayout(columns: c, rows: r) }
+        var kept: [WidgetInstance] = []
+        for w in HomeGrid.resolved(anchored, columns: c, rows: r)
+        where HomeGrid.fits(w.rect, columns: c, rows: r) && HomeGrid.isFree(w.rect, among: kept) {
+            kept.append(w)
         }
-        let mid = max(0, (c - 4) / 2)
-        let items: [WidgetInstance]
+        return kept
+    }
+
+    /// The preset as anchors, independent of screen size. Empty for styles that
+    /// simply fill the grid from the top-left (Work and custom styles).
+    static func anchoredLayout(for id: String) -> [WidgetInstance] {
+        func w(_ kind: WidgetKind, _ size: WidgetSize, _ x: AxisAnchor, _ dx: Int, _ y: AxisAnchor, _ dy: Int,
+               _ config: [String: String] = [:]) -> WidgetInstance {
+            WidgetInstance(kind: kind, size: size, x: x, dx, y: y, dy, config: config)
+        }
         switch id {
         case "minimal":
-            items = [
-                w(.calendar, .medium, 0, r - 4, ["month": "1", "days": "1"]),
-                w(.system, .small, 0, r - 2),
-                w(.clock, .small, 2, r - 2, ["greeting": "0"]),
-                w(.notes, .medium, c - 4, r - 4),
-                w(.nowPlaying, .small, c - 4, r - 2),
-                w(.weather, .small, c - 2, r - 2),
+            // Two clusters in the bottom corners, like the reference image.
+            return [
+                w(.calendar, .medium, .start, 0, .end, 2, ["month": "1", "days": "1"]),
+                w(.system, .small, .start, 0, .end, 0),
+                w(.clock, .small, .start, 2, .end, 0, ["greeting": "0"]),
+                w(.notes, .medium, .end, 0, .end, 2),
+                w(.nowPlaying, .small, .end, 2, .end, 0),
+                w(.weather, .small, .end, 0, .end, 0),
             ]
         case "focus":
-            items = [
-                w(.pomodoro, .large, mid, 1),
-                w(.todo, .tall, mid - 3, 1, ["title": "Today"]),
-                w(.calendar, .tall, mid + 5, 1, ["days": "1"]),
-                w(.notes, .small, mid + 7, 1),
+            // One centered row: tasks | timer | calendar + note.
+            return [
+                w(.todo, .tall, .center, -3, .center, 0, ["title": "Today"]),
+                w(.pomodoro, .large, .center, 0, .center, 0),
+                w(.calendar, .tall, .center, 3, .center, 0, ["days": "1"]),
+                w(.notes, .small, .center, 5, .center, -1),
             ]
         case "media":
-            items = [
-                w(.nowPlaying, .large, 0, r - 4),
-                w(.clock, .small, 4, r - 2, ["greeting": "0"]),
-                w(.weather, .small, 6, r - 2),
-                w(.recents, .tall, c - 2, r - 4),
+            return [
+                w(.nowPlaying, .large, .start, 0, .end, 0),
+                w(.clock, .small, .start, 4, .end, 0, ["greeting": "0"]),
+                w(.weather, .small, .start, 6, .end, 0),
+                w(.recents, .large, .end, 0, .end, 0),
             ]
         case "gaming":
-            items = [
-                w(.games, .wide, mid - 1, r - 2),
-                w(.system, .tall, c - 2, r - 4),
-                w(.clock, .small, 0, r - 2, ["greeting": "0", "seconds": "1"]),
+            return [
+                w(.clock, .small, .start, 0, .end, 0, ["greeting": "0", "seconds": "1"]),
+                w(.games, .wide, .center, 0, .end, 0),
+                w(.system, .tall, .end, 0, .end, 0),
             ]
         default:
-            var placed: [WidgetInstance] = []
-            for kind in HomeStore.defaultKinds {
-                for size in kind.sizes {
-                    if let slot = HomeGrid.firstFreeSlot(for: size, among: placed, columns: c, rows: r) {
-                        placed.append(w(kind, size, slot.col, slot.row))
-                        break
-                    }
+            return []
+        }
+    }
+
+    /// Default widgets placed row by row from the top-left, anchored where they land.
+    private static func fillLayout(columns c: Int, rows r: Int) -> [WidgetInstance] {
+        var placed: [WidgetInstance] = []
+        for kind in HomeStore.defaultKinds {
+            for size in kind.sizes {
+                if let slot = HomeGrid.firstFreeSlot(for: size, among: placed, columns: c, rows: r) {
+                    var widget = WidgetInstance(kind: kind, col: slot.col, row: slot.row, size: size)
+                    widget.reanchor(columns: c, rows: r)
+                    placed.append(widget)
+                    break
                 }
             }
-            return placed
         }
-        // On small screens a preset may not have room for everything; leave out what can't be placed.
-        return HomeGrid.normalized(items, columns: c, rows: r).filter { HomeGrid.fits($0.rect, columns: c, rows: r) }
+        return placed
     }
 
     /// Apps added to a style's Dock on first use, when installed.

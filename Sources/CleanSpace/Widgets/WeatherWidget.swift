@@ -113,7 +113,11 @@ struct WeatherWidget: View {
         Group {
             switch loader.phase {
             case .idle:
-                placeholder(city.isEmpty ? "Right-click ▸ Edit Widget to choose a city." : "Loading…")
+                if city.isEmpty {
+                    WidgetEmptyState(symbol: "location", title: "Right-click ▸ Edit Widget to choose a city")
+                } else {
+                    placeholder("Loading…")
+                }
             case .loading:
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             case .failed(let message):
