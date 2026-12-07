@@ -145,3 +145,38 @@ struct FileResultsTests {
         #expect(!FileSearcher.isUseful("/Users/me/code/app/node_modules/a/b.js"))
     }
 }
+
+struct FullScreenAndMenuStripTests {
+    @Test func windowsTiledNearTheBottomAreTrimmedToo() {
+        let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+        // macOS leaves a few points for its (hidden) Dock when tiling.
+        let tiled = CGRect(x: 864, y: 25, width: 864, height: 1088)
+        #expect(DockSpace.fitted(tiled, screen: screen, reserved: 80)?.maxY == 1037)
+    }
+
+    @Test func menuStripFillsTheSpaceRightOfTheDock() {
+        let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
+        let dock = CGRect(x: 564, y: 0, width: 600, height: 80)
+        let strip = AppMenuStripController.frame(screen: screen, dockFrame: dock, reserved: 80)
+        #expect(strip == CGRect(x: 1170, y: 0, width: 552, height: 80))
+        // A Dock reaching nearly to the edge leaves no useful room.
+        #expect(AppMenuStripController.frame(screen: screen, dockFrame: CGRect(x: 100, y: 0, width: 1450, height: 80), reserved: 80) == nil)
+        // Nothing reserved (auto-hide, full screen): no strip.
+        #expect(AppMenuStripController.frame(screen: screen, dockFrame: dock, reserved: 0) == nil)
+    }
+
+    @Test func menuShortcutsReadLikeTheMenuBar() {
+        #expect(AppMenuReader.shortcut(char: "s", modifiers: 0) == "⌘S")
+        #expect(AppMenuReader.shortcut(char: "S", modifiers: 1) == "⇧⌘S")
+        #expect(AppMenuReader.shortcut(char: "f", modifiers: 4) == "⌃⌘F")
+        #expect(AppMenuReader.shortcut(char: "x", modifiers: 8 | 2) == "⌥X")
+        #expect(AppMenuReader.shortcut(char: nil, modifiers: 0) == nil)
+        #expect(AppMenuReader.shortcut(char: "\u{0}", modifiers: 0) == nil)
+    }
+
+    @Test func onlyTheOwningProcessesWatchdogRestores() {
+        #expect(TakeoverWatchdog.shouldRestore(owner: 100, watched: 100))
+        #expect(!TakeoverWatchdog.shouldRestore(owner: 200, watched: 100))
+        #expect(TakeoverWatchdog.shouldRestore(owner: nil, watched: 100))
+    }
+}

@@ -65,6 +65,8 @@ private struct DockSettings: View {
                     Slider(value: $dock.iconSize, in: 32...80, step: 2)
                 }
                 Toggle("Magnify on hover", isOn: $dock.magnify)
+                Toggle("App menus beside the Dock", isOn: $dock.showsAppMenu)
+                    .help("Shows the front app's menus (File, Edit…) in the free space right of the Dock. Needs Accessibility.")
             }
 
             Section {

@@ -82,6 +82,30 @@ enum SnapshotTool {
                         print("✓ \(name)")
                     }
                 }
+                // App menu strip beside the Dock: menu titles, then "File" opened inside the strip.
+                let titles = ["File", "Edit", "View", "History", "Bookmarks", "Profiles", "Tab", "Window", "Help"]
+                    .enumerated().map { AppMenuItem(id: $0.offset, title: $0.element, hasSubmenu: true) }
+                let file: [AppMenuItem] = [
+                    .init(id: 0, title: "New Tab", shortcut: "⌘T"), .init(id: 1, title: "New Window", shortcut: "⌘N"),
+                    .init(id: 2, title: "New Incognito Window", shortcut: "⇧⌘N"), .init(id: 3, title: "Reopen Closed Tab", shortcut: "⇧⌘T"),
+                    .init(id: 4, title: "Open File…", shortcut: "⌘O"), .init(id: 5, title: "Open Recent", hasSubmenu: true),
+                    .init(id: 6, title: "Close Window", shortcut: "⇧⌘W"), .init(id: 7, title: "Close Tab", shortcut: "⌘W"),
+                    .init(id: 8, title: "Save Page As…", shortcut: "⌘S"), .init(id: 9, title: "Share", enabled: false, hasSubmenu: true),
+                    .init(id: 10, title: "Print…", shortcut: "⌘P"),
+                ]
+                let icon = NSWorkspace.shared.icon(forFile: "/System/Applications/Safari.app")
+                for (name, model) in [("menustrip", AppMenuModel(preview: "Safari", icon: icon, topLevel: titles)),
+                                      ("menustrip-file", AppMenuModel(preview: "Safari", icon: icon, topLevel: titles, path: [titles[0]], items: file))] {
+                    let style = state.styles.active
+                    let view = ZStack {
+                        WallpaperView(style: style)
+                        AppMenuStripView(model: model, style: style, height: 80).frame(width: 620, height: 80)
+                    }.injecting(state)
+                    if let rep = render(view, size: CGSize(width: 680, height: 120), wait: 0.3) {
+                        write(rep, to: options.out.appendingPathComponent("\(name).png"))
+                        print("✓ \(name)")
+                    }
+                }
             }
         }
 

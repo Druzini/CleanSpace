@@ -14,7 +14,7 @@ CleanSpace takes over the Mac's desktop. It replaces the Finder desktop, the mac
 
 - **Setup wizard.** On first launch it walks through the Dock, the desktop, permissions and starter widgets. You can run it again from the menu bar.
 - **Full takeover that can be undone.** CleanSpace hides the macOS Dock, Finder's desktop icons and Apple's desktop widgets. It also turns off "click wallpaper to reveal desktop" and auto-hides the menu bar where a Style asks for it. Your original settings are backed up and restored when you quit or turn takeover off.
-- **Dock.** Grows out of the bottom edge of the screen: search, then Finder and the Style's apps, then other open apps in a smaller group, then battery and clock. Maximized windows stop above it (needs Accessibility). Each Style starts with its own apps, picked from your Dock: Focus drops chat, games and media, Media keeps the music and video apps, and Gaming keeps the games.
+- **Dock.** Grows out of the bottom edge of the screen: search, then Finder and the Style's apps, then other open apps in a smaller group, then battery and clock. Maximized and snapped windows stop above it (needs Accessibility). Over a full-screen app it hides and slides up when the pointer reaches the bottom edge; the macOS Dock, which macOS still shows over full-screen apps, is moved to the left edge, small, while takeover is on. The free space right of the Dock shows the front app's menus (File, Edit…), which open inside that space and never cover a window (Settings ▸ Dock, needs Accessibility). Each Style starts with its own apps, picked from your Dock: Focus drops chat, games and media, Media keeps the music and video apps, and Gaming keeps the games.
 - **Command bar.** Press ⌥Space (configurable) to search apps (including Chrome web apps), files (Spotlight), switch Styles, run actions, open Workspaces and websites, or search Google. Apps you use in the current Style rank first.
   - Drag apps to pin or reorder them. Drop a file on an app to open it there.
   - Icons magnify on hover, and the right-click menu has Keep/Remove/Hide/Quit.
@@ -55,7 +55,7 @@ Run the `.app` bundle rather than `swift run`. EventKit needs the bundle's Info.
 While takeover is on, a watchdog helper (`CleanSpace --watchdog <pid>`, started by the app, nothing installed) restores the Dock, Finder icons, widgets and menu bar if CleanSpace crashes or is force-quit. If even that fails, restore by hand:
 
 ```bash
-defaults delete com.apple.dock autohide-delay; defaults delete com.apple.dock autohide-time-modifier; defaults write com.apple.finder CreateDesktop -bool true; defaults delete -g _HIHideMenuBar; defaults write com.apple.WindowManager StandardHideWidgets -bool false; defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool true; killall Dock Finder WindowManager
+defaults delete com.apple.dock autohide-delay; defaults delete com.apple.dock autohide-time-modifier; defaults write com.apple.dock orientation bottom; defaults delete com.apple.dock tilesize; defaults write com.apple.finder CreateDesktop -bool true; defaults delete -g _HIHideMenuBar; defaults write com.apple.WindowManager StandardHideWidgets -bool false; defaults write com.apple.WindowManager EnableStandardClickToShowDesktop -bool true; killall Dock Finder WindowManager
 ```
 
 ## Layout
@@ -91,7 +91,9 @@ macOS ties permissions (Accessibility, Calendar) to the code signature. An ad-ho
 
 ## Known limits
 
-- Without Accessibility permission, maximized windows can extend under the CleanSpace Dock.
+- Without Accessibility permission, maximized windows can extend under the CleanSpace Dock, and the app menu strip stays hidden.
+- macOS has no setting to stop its own Dock from appearing over full-screen apps, so CleanSpace moves it to the left edge instead of turning it off.
+- The app menu strip reads menus through Accessibility. Menus an app fills only when they open (Open Recent, some Electron apps) can show up empty.
 - The Dock has no badges or window previews. Those need private APIs or Screen Recording permission.
 - The Dock and widgets appear on the primary display only.
 

@@ -61,6 +61,8 @@ final class DockModel: ObservableObject {
     @Published private(set) var running: [String] = []
     @Published var iconSize: Double { didSet { defaults.set(iconSize, forKey: Keys.size) } }
     @Published var magnify: Bool { didSet { defaults.set(magnify, forKey: Keys.magnify) } }
+    /// Show the front app's menus in the free strip right of the Dock.
+    @Published var showsAppMenu: Bool { didSet { defaults.set(showsAppMenu, forKey: Keys.appMenu) } }
 
     private let defaults = AppEnvironment.defaults
     private var observers: [NSObjectProtocol] = []
@@ -72,9 +74,10 @@ final class DockModel: ObservableObject {
     let usage = AppUsage()
 
     init() {
-        defaults.register(defaults: [Keys.size: 58.0, Keys.magnify: true])
+        defaults.register(defaults: [Keys.size: 58.0, Keys.magnify: true, Keys.appMenu: true])
         iconSize = defaults.double(forKey: Keys.size)
         magnify = defaults.bool(forKey: Keys.magnify)
+        showsAppMenu = defaults.bool(forKey: Keys.appMenu)
         basePinned = defaults.stringArray(forKey: Keys.pinned) ?? DockOrdering.systemDockApps()
         if let data = defaults.data(forKey: Keys.byStyle),
            let saved = try? JSONDecoder().decode([String: [String]].self, from: data) {
@@ -195,6 +198,7 @@ final class DockModel: ObservableObject {
         static let byStyle = "dock.pinnedByStyle"
         static let size = "dock.iconSize"
         static let magnify = "dock.magnify"
+        static let appMenu = "dock.appMenu"
         static let version = "dock.pinnedVersion"
     }
 }

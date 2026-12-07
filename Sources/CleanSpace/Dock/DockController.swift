@@ -15,6 +15,10 @@ final class DockController {
     private var mouseTimer: Timer?
     private var revealed = true
     private(set) var isVisible = false
+    /// The front app is in a full-screen space: the bar hides until the pointer reaches the bottom.
+    private(set) var isFullScreen = false
+    private var fullScreenWatch: [NSObjectProtocol] = []
+    private var fullScreenTimer: Timer?
 
     init(state: AppState) {
         self.state = state
@@ -30,9 +34,19 @@ final class DockController {
     /// when it's hidden or auto-hides (then windows may use the full height).
     var reservedHeight: CGFloat? {
         let style = state.styles.active
-        guard isVisible, style.dockShape != .autoHide else { return nil }
+        guard isVisible, !isFullScreen, style.dockShape != .autoHide else { return nil }
         let headroom = DockLayout.headroom(style.dockShape, iconSize: state.dock.iconSize, magnify: state.dock.magnify)
         return bottomInset(style.dockShape) + contentSize.height - headroom
+    }
+
+    /// The bar itself (without the transparent headroom above it) when it's on screen,
+    /// in screen coordinates.
+    var barFrame: CGRect? {
+        guard isVisible, revealed, let screen = NSScreen.screens.first else { return nil }
+        let style = state.styles.active
+        let headroom = DockLayout.headroom(style.dockShape, iconSize: state.dock.iconSize, magnify: state.dock.magnify)
+        return CGRect(x: screen.frame.midX - contentSize.width / 2, y: screen.frame.minY + bottomInset(style.dockShape),
+                      width: contentSize.width, height: contentSize.height - headroom)
     }
 
     /// Top edge of the Dock bar, so the style picker can sit right above it.
@@ -49,6 +63,7 @@ final class DockController {
     func show() {
         if panel == nil { panel = makePanel() }
         isVisible = true
+        watchFullScreen()
         updateMode()
         panel?.orderFrontRegardless()
         if screenObserver == nil {
@@ -73,13 +88,41 @@ final class DockController {
 
     private func updateMode() {
         guard isVisible else { return }
-        if state.styles.active.dockShape == .autoHide {  // edge + hides until the pointer reaches the bottom
+        if state.styles.active.dockShape == .autoHide || isFullScreen {  // hides until the pointer reaches the bottom
             startTracking()
             setRevealed(false)
         } else {
             stopTracking()
             setRevealed(true)
         }
+    }
+
+    // Full screen: checked when apps or spaces change, and once a second as a backstop.
+    private func watchFullScreen() {
+        guard fullScreenWatch.isEmpty else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        for name in [NSWorkspace.activeSpaceDidChangeNotification, NSWorkspace.didActivateApplicationNotification] {
+            fullScreenWatch.append(center.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.refreshFullScreen()
+                    // The space animation finishes after the notification.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self?.refreshFullScreen() }
+                }
+            })
+        }
+        fullScreenTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refreshFullScreen() }
+        }
+        refreshFullScreen()
+    }
+
+    private func refreshFullScreen() {
+        guard isVisible else { return }
+        let now = FullScreenDetector.frontAppIsFullScreen()
+        guard now != isFullScreen else { return }
+        isFullScreen = now
+        Log.app.notice("dock: full screen \(now ? "on" : "off")")
+        updateMode()
     }
 
     private func setRevealed(_ value: Bool) {
@@ -117,7 +160,8 @@ final class DockController {
                               styleMask: [.borderless, .nonactivatingPanel],
                               backing: .buffered, defer: false)
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)))
-        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
+        // .fullScreenAuxiliary lets it appear over full-screen apps (revealed from the bottom edge).
+        panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle, .fullScreenAuxiliary]
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = false
@@ -148,6 +192,36 @@ final class DockController {
             }
         } else {
             panel.setFrame(frame, display: true)
+        }
+    }
+}
+
+/// Is the front app showing a full-screen window on the main display?
+enum FullScreenDetector {
+    @MainActor
+    static func frontAppIsFullScreen() -> Bool {
+        guard let app = NSWorkspace.shared.frontmostApplication,
+              app.processIdentifier != ProcessInfo.processInfo.processIdentifier,
+              let main = NSScreen.screens.first else { return false }
+        if AXIsProcessTrusted() {
+            let element = AXUIElementCreateApplication(app.processIdentifier)
+            var focused: CFTypeRef?
+            guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &focused) == .success,
+                  let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
+            return (WindowManager.attribute(focused as! AXUIElement, "AXFullScreen") as? Bool) == true
+        }
+        // Without Accessibility: a normal-layer window covering the whole display.
+        // (Only trusted when the menu bar isn't auto-hidden; otherwise a filled window looks the same.)
+        guard SystemPrefs.menuBarHiddenValue() != true,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+        else { return false }
+        let size = main.frame.size
+        return list.contains { info in
+            guard (info[kCGWindowOwnerPID as String] as? pid_t) == app.processIdentifier,
+                  (info[kCGWindowLayer as String] as? Int) == 0,
+                  let dict = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: dict) else { return false }
+            return bounds.minX == 0 && bounds.minY == 0 && bounds.width == size.width && bounds.height == size.height
         }
     }
 }
@@ -447,7 +521,7 @@ private struct TaskbarTray: View {
 }
 
 /// Bar background in the style's look (blurs what's behind the Dock window).
-private struct DockSurface<S: InsettableShape>: View {
+struct DockSurface<S: InsettableShape>: View {
     let style: Style
     let shape: S
 

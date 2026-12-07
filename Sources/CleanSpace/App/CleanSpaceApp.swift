@@ -101,6 +101,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var picker: StylePickerController?
     private var commandBar: CommandBarController?
     private let dockSpace = DockSpaceKeeper()
+    private var appMenu: AppMenuStripController?
     private let setup = SetupWindowController()
     private let settingsWindow = SettingsWindowController()
     private var styleEdits: AnyCancellable?
@@ -120,7 +121,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let dock = DockController(state: state)
         self.dock = dock
         dockSpace.reservedHeight = { [weak dock] in dock?.reservedHeight }
-        dock.onLayoutChange = { [weak self] in self?.dockSpace.scheduleCheck() }
+        let appMenu = AppMenuStripController(state: state, dock: dock)
+        self.appMenu = appMenu
+        dock.onLayoutChange = { [weak self] in
+            self?.dockSpace.scheduleCheck()
+            self?.appMenu?.layout()
+        }
         drawer = AppDrawerController(state: state)
         let picker = StylePickerController(state: state)
         picker.anchorY = { [weak dock] in dock?.barTop ?? 120 }

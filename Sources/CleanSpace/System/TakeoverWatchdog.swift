@@ -35,7 +35,7 @@ enum TakeoverWatchdog {
     static func watch(parent pid: pid_t) -> Int32 {
         Log.watchdog.info("watching \(pid)")
         if kill(pid, 0) != 0 {
-            restoreIfNeeded()
+            restoreIfNeeded(for: pid)
             return 0
         }
         let source = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
@@ -43,7 +43,7 @@ enum TakeoverWatchdog {
             MainActor.assumeIsolated {
                 // Give a quitting app a moment to finish writing its own restore.
                 RunLoop.main.run(until: Date().addingTimeInterval(0.5))
-                restoreIfNeeded()
+                restoreIfNeeded(for: pid)
                 exit(0)
             }
         }
@@ -53,13 +53,22 @@ enum TakeoverWatchdog {
         return 0
     }
 
-    private static func restoreIfNeeded() {
+    private static func restoreIfNeeded(for pid: pid_t) {
         let takeover = SystemTakeover()
         guard takeover.hasPendingBackup else {
-            Log.watchdog.info("clean exit, nothing to restore")
+            Log.watchdog.notice("clean exit, nothing to restore")
+            return
+        }
+        guard Self.shouldRestore(owner: takeover.ownerPID, watched: pid) else {
+            Log.watchdog.notice("a newer CleanSpace owns the takeover; leaving it alone")
             return
         }
         Log.watchdog.error("CleanSpace exited without restoring; restoring macOS settings")
         takeover.revertSystem()
+    }
+
+    /// Restore only for the process that applied the takeover (or when unknown, from older versions).
+    nonisolated static func shouldRestore(owner: pid_t?, watched: pid_t) -> Bool {
+        owner == nil || owner == watched
     }
 }

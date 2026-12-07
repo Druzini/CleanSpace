@@ -30,6 +30,15 @@ final class SystemTakeover: ObservableObject {
         return defaults.data(forKey: Keys.backup) != nil
     }
 
+    /// The CleanSpace process that last applied the takeover. A watchdog only
+    /// restores for its own process: after a quick quit-and-relaunch the new
+    /// instance owns the takeover, and the old watchdog must leave it alone.
+    var ownerPID: pid_t? {
+        defaults.synchronize()
+        let value = defaults.integer(forKey: Keys.owner)
+        return value == 0 ? nil : pid_t(value)
+    }
+
     /// True when CleanSpace's own Dock should be on screen.
     var showsCustomDock: Bool { isEnabled && hideDock }
 
@@ -60,12 +69,20 @@ final class SystemTakeover: ObservableObject {
     /// Pushes the takeover settings to macOS. Safe to call repeatedly.
     func apply() {
         backupIfNeeded()
-        Log.takeover.info("apply: hideDock=\(self.hideDock) hideFinderIcons=\(self.hideFinderIcons)")
+        defaults.set(Int(ProcessInfo.processInfo.processIdentifier), forKey: Keys.owner)
+        Log.takeover.notice("apply: hideDock=\(self.hideDock) hideFinderIcons=\(self.hideFinderIcons)")
         TakeoverWatchdog.start()
         if hideDock {
             SystemPrefs.write(Domain.dock, "autohide", bool: true)
             SystemPrefs.write(Domain.dock, "autohide-delay", float: 1000)
             SystemPrefs.write(Domain.dock, "autohide-time-modifier", float: 0)
+            // macOS still slides its Dock in over full-screen apps (autohide-delay
+            // doesn't apply there, and there's no switch to turn it off). Moving it
+            // to the side, small and unmagnified, keeps the bottom edge for
+            // CleanSpace's Dock.
+            SystemPrefs.write(Domain.dock, "orientation", string: "left")
+            SystemPrefs.write(Domain.dock, "tilesize", float: 16)
+            SystemPrefs.write(Domain.dock, "magnification", bool: false)
             SystemPrefs.restart("Dock")
         }
         if hideFinderIcons {
@@ -93,10 +110,16 @@ final class SystemTakeover: ObservableObject {
     func revertSystem() {
         guard let data = defaults.data(forKey: Keys.backup),
               let backup = try? JSONDecoder().decode(Backup.self, from: data) else { return }
-        Log.takeover.info("revert: restoring original macOS settings")
+        Log.takeover.notice("revert: restoring original macOS settings")
+        defaults.removeObject(forKey: Keys.owner)
         SystemPrefs.restore(Domain.dock, "autohide", bool: backup.dockAutohide)
         SystemPrefs.restore(Domain.dock, "autohide-delay", float: backup.dockDelay)
         SystemPrefs.restore(Domain.dock, "autohide-time-modifier", float: backup.dockModifier)
+        if backup.hasPlacement == true {
+            SystemPrefs.restore(Domain.dock, "orientation", string: backup.dockOrientation)
+            SystemPrefs.restore(Domain.dock, "tilesize", float: backup.dockTilesize)
+            SystemPrefs.restore(Domain.dock, "magnification", bool: backup.dockMagnification)
+        }
         SystemPrefs.restore(Domain.finder, "CreateDesktop", bool: backup.finderCreateDesktop)
         SystemPrefs.restore(Domain.windowManager, "StandardHideWidgets", bool: backup.hideWidgets)
         SystemPrefs.restore(Domain.windowManager, "StageManagerHideWidgets", bool: backup.stageHideWidgets)
@@ -109,8 +132,15 @@ final class SystemTakeover: ObservableObject {
     }
 
     private func backupIfNeeded() {
-        guard defaults.data(forKey: Keys.backup) == nil else { return }
-        let backup = Backup(
+        if let data = defaults.data(forKey: Keys.backup) {
+            // Backups from before the Dock was moved aside lack its placement; add it
+            // now, while macOS still has the user's own values.
+            guard var backup = try? JSONDecoder().decode(Backup.self, from: data), backup.hasPlacement != true else { return }
+            backup.recordPlacement()
+            if let data = try? JSONEncoder().encode(backup) { defaults.set(data, forKey: Keys.backup) }
+            return
+        }
+        var backup = Backup(
             dockAutohide: SystemPrefs.read(Domain.dock, "autohide").flatMap { ($0 as? NSNumber)?.boolValue },
             dockDelay: SystemPrefs.read(Domain.dock, "autohide-delay").flatMap { ($0 as? NSNumber)?.doubleValue },
             dockModifier: SystemPrefs.read(Domain.dock, "autohide-time-modifier").flatMap { ($0 as? NSNumber)?.doubleValue },
@@ -119,6 +149,7 @@ final class SystemTakeover: ObservableObject {
             stageHideWidgets: readBool(Domain.windowManager, "StageManagerHideWidgets"),
             clickToShowDesktop: readBool(Domain.windowManager, "EnableStandardClickToShowDesktop"),
             menuBarHidden: SystemPrefs.menuBarHiddenValue())
+        backup.recordPlacement()
         if let data = try? JSONEncoder().encode(backup) { defaults.set(data, forKey: Keys.backup) }
     }
 
@@ -135,6 +166,17 @@ final class SystemTakeover: ObservableObject {
         var stageHideWidgets: Bool?
         var clickToShowDesktop: Bool?
         var menuBarHidden: Bool?
+        var hasPlacement: Bool?
+        var dockOrientation: String?
+        var dockTilesize: Double?
+        var dockMagnification: Bool?
+
+        mutating func recordPlacement() {
+            hasPlacement = true
+            dockOrientation = SystemPrefs.read(Domain.dock, "orientation") as? String
+            dockTilesize = (SystemPrefs.read(Domain.dock, "tilesize") as? NSNumber)?.doubleValue
+            dockMagnification = (SystemPrefs.read(Domain.dock, "magnification") as? NSNumber)?.boolValue
+        }
     }
 
     private enum Domain {
@@ -148,6 +190,7 @@ final class SystemTakeover: ObservableObject {
         static let hideDock = "takeover.hideDock"
         static let hideFinder = "takeover.hideFinderIcons"
         static let backup = "takeover.backup"
+        static let owner = "takeover.ownerPID"
     }
 }
 
@@ -164,6 +207,14 @@ enum SystemPrefs {
 
     static func write(_ domain: String, _ key: String, float: Double) {
         run("/usr/bin/defaults", ["write", domain, key, "-float", String(float)])
+    }
+
+    static func write(_ domain: String, _ key: String, string: String) {
+        run("/usr/bin/defaults", ["write", domain, key, "-string", string])
+    }
+
+    static func restore(_ domain: String, _ key: String, string: String?) {
+        if let string { write(domain, key, string: string) } else { delete(domain, key) }
     }
 
     static func restore(_ domain: String, _ key: String, bool: Bool?) {
