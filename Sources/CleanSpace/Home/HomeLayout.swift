@@ -99,7 +99,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     var sizes: [WidgetSize] {
         switch self {
         case .clock: [.medium, .small, .wide]
-        case .weather: [.small, .medium, .large]
+        case .weather: [.small, .medium, .large, .tall]
         case .calendar: [.medium, .small, .large, .tall]
         case .reminders: [.medium, .small, .tall, .large]
         case .system: [.small, .medium, .tall, .large]

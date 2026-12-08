@@ -426,18 +426,20 @@ struct WeatherFailureView: View {
     var body: some View {
         switch failure {
         case .offline:
-            WidgetEmptyState(symbol: "wifi.exclamationmark", title: "Can't reach the weather service.",
-                             actionTitle: "Try Again", action: retry)
+            M3EmptyState(symbol: "wifi.exclamationmark", title: "Can't reach the weather service.",
+                         actionTitle: "Try again", action: retry)
         case .notFound(let city):
-            WidgetEmptyState(symbol: "mappin.slash", title: "Couldn't find “\(city)”. Right-click ▸ Edit Widget to fix the city.")
+            M3EmptyState(symbol: "mappin.slash", title: "Couldn't find “\(city)”. Right-click ▸ Edit Widget to fix the city.")
         case .noLocation:
-            WidgetEmptyState(symbol: "location", title: "Use your location, or right-click ▸ Edit Widget to choose a city.",
-                             actionTitle: "Use My Location", action: useLocation)
+            M3EmptyState(symbol: "location.fill", title: "Use your location, or right-click ▸ Edit Widget to choose a city.",
+                         actionTitle: "Use my location", action: useLocation)
         }
     }
 }
 
 /// The loaded widget, laid out for its size. Also used for snapshots and the loading skeleton.
+/// Material look: the condition in a cookie, a big bold temperature, hours and days
+/// as connected pills. On the sky backdrop everything turns white on frosted tints.
 struct WeatherContent: View {
     let report: WeatherReport
     let size: WidgetSize
@@ -446,6 +448,12 @@ struct WeatherContent: View {
     @Environment(\.widgetTheme) private var theme
 
     private var now: (symbol: String, text: String) { WeatherCode.describe(report.code, isDay: report.isDay) }
+    private var onSky: Bool { theme.hasBackdrop }
+    private var ink: Color { onSky ? .white : theme.m3.onSurface }
+    private var soft: Color { onSky ? .white.opacity(0.78) : theme.m3.onSurfaceVariant }
+    private func tile(_ strong: Bool = false) -> Color {
+        onSky ? .white.opacity(strong ? 0.26 : 0.15) : (strong ? theme.m3.primaryContainer : theme.m3.surfaceContainerHighest)
+    }
 
     var body: some View {
         Group {
@@ -453,6 +461,8 @@ struct WeatherContent: View {
                 large
             } else if size.w >= 4 {
                 medium
+            } else if size.h >= 4 {
+                tall
             } else {
                 small
             }
@@ -466,171 +476,226 @@ struct WeatherContent: View {
         return .gradient("sky-" + sky.rawValue, sky.colors)
     }
 
-    // 2×2: place, temperature, condition, high/low.
+    // 2×2: the condition in a cookie, the temperature, high and low.
     private var small: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            placeLine
-            temperature(size: 40)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top) {
+                temperature(48)
+                Spacer(minLength: 0)
+                condition(40)
+            }
             Spacer(minLength: 0)
-            Image(systemName: now.symbol).symbolRenderingMode(.multicolor).font(.system(size: 18))
-            Text(now.text).font(.caption.weight(.semibold)).lineLimit(1)
+            placeLine
             highLow
         }
     }
 
-    // 4×2: current on the left, the next hours on the right.
+    // 2×4: current on top, the next hours as a column.
+    private var tall: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            placeLine
+            HStack(alignment: .top) {
+                temperature(46)
+                Spacer(minLength: 0)
+                condition(36)
+            }
+            highLow
+            Spacer(minLength: 0)
+            VStack(spacing: 2) {
+                let hours = Array(report.hours.prefix(4))
+                ForEach(Array(hours.enumerated()), id: \.offset) { i, hour in
+                    HStack {
+                        Text(i == 0 ? "Now" : hour.date.formatted(.dateTime.hour(.twoDigits(amPM: .abbreviated))))
+                            .font(theme.type.label(11, .semibold)).foregroundStyle(soft)
+                        Spacer(minLength: 2)
+                        Image(systemName: WeatherCode.describe(hour.code, isDay: hour.isDay).symbol)
+                            .symbolRenderingMode(.multicolor).font(.system(size: 13))
+                        Text("\(Int(hour.temperature.rounded()))°").font(theme.type.label(12, .bold)).foregroundStyle(ink)
+                            .frame(width: 30, alignment: .trailing)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(UnevenRoundedRectangle(cornerRadii: .connected(first: i == 0, last: i == hours.count - 1, big: 14), style: .continuous)
+                        .fill(tile()))
+                }
+            }
+        }
+    }
+
+    // 4×2: current on the left, the next hours as connected pills.
     private var medium: some View {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
                 placeLine
-                temperature(size: 40)
                 Spacer(minLength: 0)
-                Text(now.text).font(.caption.weight(.semibold)).lineLimit(1)
+                HStack(alignment: .center, spacing: 8) {
+                    temperature(48)
+                    condition(34)
+                }
                 highLow
             }
-            .frame(width: 112, alignment: .leading)
-            hourly(count: 5)
+            .frame(width: 128, alignment: .leading)
+            hourly(count: 4)
                 .frame(maxHeight: .infinity, alignment: .bottom)
         }
     }
 
-    // 4×4: current, the next hours, and the week.
+    // 4×4: current, the next hours, and the week as a connected list.
     private var large: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 0) {
                     placeLine
-                    temperature(size: 44)
+                    temperature(52)
+                    highLow
                 }
                 Spacer()
-                VStack(alignment: .trailing, spacing: 2) {
-                    Image(systemName: now.symbol).symbolRenderingMode(.multicolor).font(.system(size: 22))
-                    Text(now.text).font(.caption.weight(.semibold)).lineLimit(1)
-                    highLow
+                VStack(alignment: .trailing, spacing: 4) {
+                    condition(58)
+                    Text(now.text).font(theme.type.label(13)).foregroundStyle(ink).lineLimit(1)
                 }
             }
             hourly(count: 6)
-            Divider().opacity(0.5)
             daily
         }
     }
 
+    private func condition(_ size: CGFloat) -> some View {
+        Image(systemName: now.symbol)
+            .symbolRenderingMode(.multicolor)
+            .font(.system(size: size * 0.5))
+            .frame(width: size, height: size)
+            .background(ExpressiveShape(kind: report.isDay ? .sunny : .cookie6).fill(tile(true)))
+    }
+
     private var placeLine: some View {
         HStack(spacing: 4) {
-            Text(report.place).font(.subheadline.weight(.semibold)).lineLimit(1)
             if report.isCurrentLocation {
-                Image(systemName: "location.fill").font(.system(size: 9)).foregroundStyle(.secondary)
-            } else if let locationHint {
+                Image(systemName: "location.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(soft)
+            }
+            Text(report.place).font(theme.type.label(13)).foregroundStyle(ink).lineLimit(1)
+            if !report.isCurrentLocation, let locationHint {
                 Button(action: locationHint) {
-                    Image(systemName: "location").font(.system(size: 10))
+                    Image(systemName: "location").font(.system(size: 10, weight: .bold))
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(soft)
                 .help("Use my precise location")
             }
             if stale {
-                Image(systemName: "wifi.slash").font(.system(size: 9)).foregroundStyle(.secondary)
+                Image(systemName: "wifi.slash").font(.system(size: 9)).foregroundStyle(soft)
                     .help("Offline. Updated \(report.fetched.formatted(.relative(presentation: .named)))")
             }
         }
     }
 
-    private func temperature(size: CGFloat) -> some View {
+    private func temperature(_ size: CGFloat) -> some View {
         Text("\(Int(report.temperature.rounded()))°")
-            .font(theme.hero(size * 1.15, weight: .thin))
-            .neonGlow(.white, radius: 4)
+            .font(theme.type.display(size, .bold))
+            .foregroundStyle(onSky ? .white : theme.m3.primary)
+            .neonGlow(onSky ? .white : theme.m3.primary, radius: 4)
             .lineLimit(1)
-            .minimumScaleFactor(0.7)
+            .minimumScaleFactor(0.6)
     }
 
     private var highLow: some View {
         Group {
             if let today = report.today {
-                Text("H:\(Int(today.high.rounded()))°  L:\(Int(today.low.rounded()))°")
+                HStack(spacing: 6) {
+                    Label("\(Int(today.high.rounded()))°", systemImage: "arrow.up")
+                    Label("\(Int(today.low.rounded()))°", systemImage: "arrow.down")
+                }
+                .labelStyle(TightLabel())
             } else {
                 Text("Feels like \(Int(report.feelsLike.rounded()))°")
             }
         }
-        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+        .font(theme.type.label(12, .semibold)).foregroundStyle(soft).lineLimit(1)
     }
 
     private func hourly(count: Int) -> some View {
-        HStack(spacing: 0) {
-            ForEach(Array(report.hours.prefix(count).enumerated()), id: \.offset) { index, hour in
+        let hours = Array(report.hours.prefix(count))
+        return HStack(spacing: 3) {
+            ForEach(Array(hours.enumerated()), id: \.offset) { index, hour in
                 VStack(spacing: 4) {
                     Text(index == 0 ? "Now" : hour.date.formatted(.dateTime.hour(.twoDigits(amPM: .abbreviated))))
-                        .font(.caption2.weight(index == 0 ? .semibold : .regular))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                        .font(theme.type.label(10, .semibold)).foregroundStyle(soft).lineLimit(1)
                     Image(systemName: WeatherCode.describe(hour.code, isDay: hour.isDay).symbol)
-                        .symbolRenderingMode(.multicolor)
-                        .font(.system(size: 15))
-                        .frame(height: 18)
+                        .symbolRenderingMode(.multicolor).font(.system(size: 15)).frame(height: 18)
+                    Text("\(Int(hour.temperature.rounded()))°").font(theme.type.label(13, .bold)).foregroundStyle(ink)
                     Text(hour.rain >= 30 ? "\(hour.rain)%" : " ")
-                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(Color(hex: "#7FDBFF")!)
-                    Text("\(Int(hour.temperature.rounded()))°").font(.caption.weight(.semibold)).monospacedDigit()
+                        .font(theme.type.label(9, .bold)).foregroundStyle(onSky ? Color(hex: "#BFE6FF")! : theme.m3.tertiary)
                 }
+                .padding(.vertical, 7)
                 .frame(maxWidth: .infinity)
+                .background(UnevenRoundedRectangle(cornerRadii: RectangleCornerRadii(
+                    topLeading: index == 0 ? 16 : 5, bottomLeading: index == 0 ? 16 : 5,
+                    bottomTrailing: index == hours.count - 1 ? 16 : 5, topTrailing: index == hours.count - 1 ? 16 : 5), style: .continuous)
+                    .fill(index == 0 ? tile(true) : tile()))
             }
         }
     }
 
     private var daily: some View {
-        let days = Array(report.days.prefix(6))
+        let days = Array(report.days.prefix(5))
         let weekLow = days.map(\.low).min() ?? 0
         let weekHigh = days.map(\.high).max() ?? 1
-        return VStack(spacing: 5) {
+        return VStack(spacing: 2) {
             ForEach(Array(days.enumerated()), id: \.offset) { index, day in
                 HStack(spacing: 8) {
                     Text(index == 0 ? "Today" : day.date.formatted(.dateTime.weekday(.abbreviated)))
-                        .font(.caption.weight(index == 0 ? .semibold : .regular))
+                        .font(theme.type.label(12, index == 0 ? .bold : .semibold)).foregroundStyle(ink)
                         .frame(width: 42, alignment: .leading)
-                    VStack(spacing: 0) {
-                        Image(systemName: WeatherCode.describe(day.code).symbol).symbolRenderingMode(.multicolor)
-                            .font(.system(size: 13))
-                        if day.rain >= 30 {
-                            Text("\(day.rain)%").font(.system(size: 8, weight: .semibold)).foregroundStyle(Color(hex: "#7FDBFF")!)
-                        }
-                    }
-                    .frame(width: 26)
-                    Text("\(Int(day.low.rounded()))°").font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                        .frame(width: 30, alignment: .trailing)
+                    Image(systemName: WeatherCode.describe(day.code).symbol).symbolRenderingMode(.multicolor)
+                        .font(.system(size: 13)).frame(width: 22)
+                    Text("\(Int(day.low.rounded()))°").font(theme.type.label(12, .medium)).foregroundStyle(soft)
+                        .frame(width: 28, alignment: .trailing)
                     RangeBar(span: TemperatureColor.span(low: day.low, high: day.high, weekLow: weekLow, weekHigh: weekHigh),
                              colors: [TemperatureColor.color(day.low, fahrenheit: report.fahrenheit),
                                       TemperatureColor.color(day.high, fahrenheit: report.fahrenheit)],
+                             track: onSky ? .white.opacity(0.18) : theme.m3.surfaceContainerHigh,
                              marker: index == 0 ? TemperatureColor.span(low: report.temperature, high: report.temperature,
                                                                         weekLow: weekLow, weekHigh: weekHigh).lowerBound : nil)
-                    Text("\(Int(day.high.rounded()))°").font(.caption.weight(.semibold)).monospacedDigit()
-                        .frame(width: 30, alignment: .trailing)
+                    Text("\(Int(day.high.rounded()))°").font(theme.type.label(12, .bold)).foregroundStyle(ink)
+                        .frame(width: 28, alignment: .trailing)
                 }
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(UnevenRoundedRectangle(cornerRadii: .connected(first: index == 0, last: index == days.count - 1, big: 14), style: .continuous)
+                    .fill(tile()))
             }
         }
     }
 }
 
-/// A day's low-to-high on the week's scale, like the Weather app.
+private struct TightLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 1) { configuration.icon.font(.system(size: 9, weight: .heavy)); configuration.title }
+    }
+}
+
+/// A day's low-to-high on the week's scale, as a thick Material pill.
 private struct RangeBar: View {
     let span: ClosedRange<Double>
     let colors: [Color]
+    var track: Color = .primary.opacity(0.12)
     var marker: Double? = nil
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.primary.opacity(0.12))
+                Capsule().fill(track)
                 Capsule()
                     .fill(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
-                    .frame(width: max(6, (span.upperBound - span.lowerBound) * w))
+                    .frame(width: max(8, (span.upperBound - span.lowerBound) * w))
                     .offset(x: span.lowerBound * w)
                 if let marker {
-                    Circle().fill(.white).frame(width: 6, height: 6)
+                    Circle().fill(.white).frame(width: 8, height: 8)
                         .overlay(Circle().stroke(.black.opacity(0.25), lineWidth: 0.5))
-                        .offset(x: min(max(marker * w - 3, 0), w - 6))
+                        .offset(x: min(max(marker * w - 4, 0), w - 8))
                 }
             }
         }
-        .frame(height: 5)
+        .frame(height: 8)
     }
 }
 

@@ -94,66 +94,88 @@ struct ClockContent: View {
     var body: some View {
         Group {
             switch (face, isWide) {
-            case (.analog, false): AnalogDial(date: date, zone: zone, seconds: seconds).padding(2)
+            case (.analog, false):
+                AnalogDial(date: date, zone: zone, seconds: seconds)
+                    .overlay(alignment: .topLeading) { if let title { M3Chip(text: title, tonal: true) } }
             case (.analog, true):
                 HStack(spacing: 16) {
                     AnalogDial(date: date, zone: zone, seconds: seconds).aspectRatio(1, contentMode: .fit)
-                    details(showTime: true)
+                    details
                 }
-            case (.digital, _): details(showTime: true)
+            case (.digital, false): stacked
+            case (.digital, true): details
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .overlay(alignment: .topLeading) {
-            if face == .analog && !isWide, let title { cityTag(title) }
-        }
     }
 
-    private func details(showTime: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+    // Small: hours over minutes, big and bold, in two of the scheme's colors.
+    private var stacked: some View {
+        let parts = timeParts
+        let hm = parts.main.split(separator: ":").map(String.init)
+        return VStack(alignment: .leading, spacing: -10) {
             if let title {
-                HStack(spacing: 6) {
-                    Text(title).font(.subheadline.weight(.semibold))
-                    Text(ClockZone.offset(of: zone, at: date)).font(.caption).foregroundStyle(.secondary)
+                M3Chip(text: title, tonal: true).padding(.bottom, 14)
+            }
+            Text(hm.first ?? "").foregroundStyle(theme.m3.primary)
+            HStack(alignment: .lastTextBaseline, spacing: 4) {
+                Text(hm.last ?? "").foregroundStyle(theme.m3.tertiary)
+                if seconds {
+                    Text(parts.seconds).font(theme.type.display(16, .bold)).foregroundStyle(theme.m3.onSurfaceVariant)
                 }
-                .lineLimit(1)
             }
-            Spacer(minLength: 0)
-            if showTime { digits }
-            Text(format(isWide ? "EEEE, d MMMM" : "EEE d MMM").uppercased())
-                .font(.caption.weight(.bold)).tracking(1)
-                .foregroundStyle(theme.ink)
-                .lineLimit(1)
-            if isWide && greeting {
-                Text(ClockWidget.greeting(hour: hour)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-            }
-            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .font(theme.type.display(title == nil ? 58 : 44, .bold))
+        .neonGlow(theme.m3.primary, radius: 6)
+        .lineLimit(1).minimumScaleFactor(0.5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
     }
 
-    /// The time, big; seconds and AM/PM ride alongside, smaller.
+    // Medium and Wide: the time on one line, the date as a chip, a greeting.
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                if let title {
+                    M3Chip(text: title)
+                    Text(ClockZone.offset(of: zone, at: date))
+                        .font(theme.type.label(12, .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
+                } else {
+                    M3Chip(text: format("EEE d MMM"), symbol: "calendar", tonal: true)
+                }
+            }
+            .lineLimit(1)
+            Spacer(minLength: 0)
+            digits
+            if isWide && greeting {
+                Text(title == nil ? ClockWidget.greeting(hour: hour) : format("EEEE, d MMMM"))
+                    .font(theme.type.label(14, .medium)).foregroundStyle(theme.m3.onSurfaceVariant).lineLimit(1)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+    }
+
+    /// Hours in primary, minutes in tertiary; seconds and AM/PM ride alongside.
     private var digits: some View {
         let parts = timeParts
-        return HStack(alignment: .firstTextBaseline, spacing: 3) {
-            Text(parts.main)
-                .font(theme.hero(isWide ? 64 : 46, weight: .thin))
-                .neonGlow(radius: 6)
+        let hm = parts.main.split(separator: ":").map(String.init)
+        return HStack(alignment: .firstTextBaseline, spacing: 0) {
+            Text(hm.first ?? "").foregroundStyle(theme.m3.primary)
+            Text(":").foregroundStyle(theme.m3.onSurfaceVariant.opacity(0.6))
+            Text(hm.last ?? "").foregroundStyle(theme.m3.tertiary)
             VStack(alignment: .leading, spacing: 0) {
                 if let suffix = parts.suffix {
-                    Text(suffix).font(.caption.weight(.bold)).foregroundStyle(.secondary)
+                    Text(suffix).font(theme.type.label(12, .bold)).foregroundStyle(theme.m3.onSurfaceVariant)
                 }
                 if seconds {
-                    Text(parts.seconds).font(theme.hero(isWide ? 20 : 15, weight: .medium)).foregroundStyle(theme.ink)
+                    Text(parts.seconds).font(theme.type.display(18, .bold)).foregroundStyle(theme.m3.onSurfaceVariant)
                 }
             }
+            .padding(.leading, 6)
         }
+        .font(theme.type.display(isWide ? 62 : 48, .bold))
+        .neonGlow(theme.m3.primary, radius: 6)
         .lineLimit(1)
         .minimumScaleFactor(0.5)
-    }
-
-    private func cityTag(_ title: String) -> some View {
-        Text(title).font(.system(size: 9, weight: .bold)).textCase(.uppercase).foregroundStyle(.secondary)
     }
 
     private var hour: Int {
@@ -182,7 +204,8 @@ struct ClockContent: View {
     }
 }
 
-/// A watch face: ticks, the four numbers, and hands; the seconds hand in the widget's color.
+/// Material's clock face: a scalloped dial, thick rounded hands in two colors,
+/// and the seconds as a dot running round the edge.
 struct AnalogDial: View {
     let date: Date
     var zone: TimeZone = .current
@@ -195,41 +218,35 @@ struct AnalogDial: View {
             let r = side / 2
             let angles = ClockZone.hands(date, in: zone)
             ZStack {
-                Circle().fill(.primary.opacity(theme.isLight ? 0.04 : 0.07))
-                Circle().strokeBorder(theme.hue.opacity(0.35), lineWidth: 1)
-                ForEach(0..<60, id: \.self) { i in
-                    let major = i % 5 == 0
-                    Capsule()
-                        .fill(major ? Color.primary.opacity(0.75) : Color.primary.opacity(0.22))
-                        .frame(width: major ? 2 : 1, height: major ? r * 0.12 : r * 0.05)
-                        .offset(y: -r * (major ? 0.82 : 0.85))
-                        .rotationEffect(.degrees(Double(i) * 6))
+                ExpressiveShape(kind: .sunny).fill(theme.m3.surfaceContainerHighest)
+                ForEach(0..<12, id: \.self) { i in
+                    Circle()
+                        .fill(theme.m3.onSurfaceVariant.opacity(i % 3 == 0 ? 0.7 : 0.3))
+                        .frame(width: r * (i % 3 == 0 ? 0.07 : 0.045), height: r * (i % 3 == 0 ? 0.07 : 0.045))
+                        .offset(y: -r * 0.76)
+                        .rotationEffect(.degrees(Double(i) * 30))
                 }
-                if side > 90 {
-                    ForEach([12, 3, 6, 9], id: \.self) { n in
-                        let a = Double(n) * 30 * .pi / 180
-                        Text("\(n)").font(theme.hero(r * 0.2, weight: .medium))
-                            .offset(x: sin(a) * r * 0.58, y: -cos(a) * r * 0.58)
-                    }
-                }
-                hand(angle: angles.hour, length: r * 0.5, width: max(3, r * 0.07), color: .primary)
-                hand(angle: angles.minute, length: r * 0.74, width: max(2, r * 0.045), color: .primary)
+                hand(angle: angles.hour, length: r * 0.46, width: max(6, r * 0.16), color: theme.m3.primary)
+                hand(angle: angles.minute, length: r * 0.68, width: max(4, r * 0.1), color: theme.m3.tertiary)
+                Circle().fill(theme.m3.onSurface).frame(width: r * 0.1, height: r * 0.1)
                 if seconds {
-                    hand(angle: angles.second, length: r * 0.82, width: 1.2, color: theme.hue, tail: r * 0.16)
-                        .neonGlow(radius: 4)
+                    Circle().fill(theme.m3.primary)
+                        .frame(width: r * 0.11, height: r * 0.11)
+                        .offset(y: -r * 0.88)
+                        .rotationEffect(.degrees(angles.second))
+                        .neonGlow(theme.m3.primary, radius: 4)
                 }
-                Circle().fill(seconds ? theme.hue : Color.primary).frame(width: r * 0.09, height: r * 0.09)
             }
             .frame(width: side, height: side)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
-    private func hand(angle: Double, length: CGFloat, width: CGFloat, color: Color, tail: CGFloat = 0) -> some View {
+    private func hand(angle: Double, length: CGFloat, width: CGFloat, color: Color) -> some View {
         Capsule().fill(color)
-            .frame(width: width, height: length + tail)
-            .offset(y: -(length - tail) / 2)
+            .frame(width: width, height: length + width / 2)
+            .offset(y: -(length - width / 2) / 2)
             .rotationEffect(.degrees(angle))
-            .shadow(color: .black.opacity(0.2), radius: 1, y: 1)
+            .neonGlow(color, radius: 4)
     }
 }
