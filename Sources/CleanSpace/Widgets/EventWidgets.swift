@@ -290,17 +290,12 @@ struct CalendarContent: View {
         Group {
             switch state {
             case .needsAccess:
-                VStack(alignment: .leading, spacing: 4) {
-                    dateHeader
-                    WidgetEmptyState(symbol: "calendar", title: "Show your events here, including Google Calendar.",
-                                     actionTitle: "Allow Access…", action: requestAccess)
-                }
+                M3EmptyState(symbol: "calendar", title: "Show your events here, including Google Calendar.",
+                             actionTitle: "Allow Access…", action: requestAccess, compact: isSmall && !isLarge)
             case .denied:
-                VStack(alignment: .leading, spacing: 4) {
-                    dateHeader
-                    WidgetEmptyState(symbol: "calendar.badge.exclamationmark", title: "Calendar access is off.",
-                                     actionTitle: "Open Settings") { EventService.openPrivacySettings("Privacy_Calendars") }
-                }
+                M3EmptyState(symbol: "calendar.badge.exclamationmark", title: "Calendar access is off.",
+                             actionTitle: "Open Settings", action: { EventService.openPrivacySettings("Privacy_Calendars") },
+                             compact: isSmall && !isLarge)
             case .loading:
                 agendaView(CalendarAgenda.sample(now: now)).redacted(reason: .placeholder)
             case .agenda(let agenda):
@@ -310,33 +305,42 @@ struct CalendarContent: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    // Header: the weekday in red over a big day number, like Apple's widget.
-    private var dateHeader: some View {
-        HStack(alignment: .firstTextBaseline) {
-            VStack(alignment: .leading, spacing: -2) {
-                Text(now, format: .dateTime.weekday(.wide)).font(.caption.weight(.bold)).foregroundStyle(theme.ink)
-                    .textCase(.uppercase)
-                Text(now, format: .dateTime.day()).font(theme.hero(isSmall ? 38 : 34, weight: .regular))
-                    .neonGlow(.white, radius: 4)
+    // Header: today's number in a scalloped cookie, the weekday and month beside it.
+    private func dateHeader(stacked: Bool = false) -> some View {
+        let number = Text(now, format: .dateTime.day())
+            .font(theme.type.display(26, .bold))
+            .foregroundStyle(theme.m3.onPrimary)
+            .frame(width: 52, height: 52)
+            .background(ExpressiveShape(kind: .cookie9).fill(theme.m3.primary))
+            .neonGlow(theme.m3.primary, radius: 6)
+        let words = VStack(alignment: .leading, spacing: 0) {
+            Text(now, format: .dateTime.weekday(.wide)).font(theme.type.title(15)).foregroundStyle(theme.m3.onSurface)
+            Text(now, format: .dateTime.month(.wide)).font(theme.type.label(12, .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
+        }
+        .lineLimit(1).minimumScaleFactor(0.8)
+        return Group {
+            if stacked {
+                VStack(alignment: .leading, spacing: 6) { number; words }
+            } else {
+                HStack(spacing: 10) { number; words; Spacer(minLength: 0) }
             }
-            Spacer(minLength: 0)
         }
     }
 
     @ViewBuilder private func agendaView(_ agenda: CalendarAgenda) -> some View {
         if isSmall {
-            VStack(alignment: .leading, spacing: 6) {
-                dateHeader
+            VStack(alignment: .leading, spacing: 10) {
+                dateHeader()
                 if isLarge { list(agenda, limit: 6) } else { upNext(agenda) }
                 Spacer(minLength: 0)
             }
         } else if isLarge {
             // A free week gets the month instead of empty space.
             let month = showMonth || agenda.isEmpty
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top) {
-                    dateHeader
-                    if month { MonthGrid(now: now).frame(width: 150) }
+                    dateHeader()
+                    if month { MonthGrid(now: now).frame(width: 168) }
                 }
                 list(agenda, limit: month ? 3 : 6)
                 Spacer(minLength: 0)
@@ -348,16 +352,16 @@ struct CalendarContent: View {
             HStack(alignment: .top, spacing: 14) {
                 list(agenda, limit: 3)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
-                MonthGrid(now: now).frame(width: 150)
+                MonthGrid(now: now).frame(width: 158)
             }
         } else {
             HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading) {
-                    dateHeader
+                    dateHeader(stacked: true)
                     Spacer(minLength: 0)
                     countLine(agenda)
                 }
-                .frame(width: 84, alignment: .leading)
+                .frame(width: 92, alignment: .leading)
                 list(agenda, limit: 3)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
             }
@@ -366,18 +370,15 @@ struct CalendarContent: View {
 
     private func countLine(_ agenda: CalendarAgenda) -> some View {
         let count = agenda.today.count
-        return Text(count == 0 ? "No events" : count == 1 ? "1 event" : "\(count) events")
-            .font(.caption).foregroundStyle(.secondary)
+        return M3Chip(text: count == 0 ? "Free" : count == 1 ? "1 event" : "\(count) events", tonal: true)
     }
 
     /// Small size: what's on now, else what's next today.
     @ViewBuilder private func upNext(_ agenda: CalendarAgenda) -> some View {
         if let event = agenda.current ?? agenda.today.first(where: { !$0.allDay }) ?? agenda.today.first {
-            EventLine(event: event, now: now, compact: true)
+            EventLine(event: event, now: now, compact: true, first: true, last: true)
             let more = agenda.today.count - 1
-            if more > 0 {
-                Text("+\(more) more today").font(.caption2).foregroundStyle(.secondary)
-            }
+            if more > 0 { M3Chip(text: "+\(more) today", tonal: true) }
         } else {
             freeDay(agenda, compact: true)
         }
@@ -398,21 +399,26 @@ struct CalendarContent: View {
     }
 
     private func rows(_ agenda: CalendarAgenda, limit: Int) -> some View {
-            VStack(alignment: .leading, spacing: 6) {
-                if agenda.today.isEmpty {
-                    Label("Nothing else today", systemImage: "checkmark.circle")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                ForEach(trimmed(agenda, limit: limit), id: \.date) { day in
+        VStack(alignment: .leading, spacing: 6) {
+            if agenda.today.isEmpty {
+                Label("Nothing else today", systemImage: "checkmark.circle.fill")
+                    .font(theme.type.label(12, .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
+            }
+            ForEach(trimmed(agenda, limit: limit), id: \.date) { day in
+                VStack(alignment: .leading, spacing: 2) {
                     // The header above already says it's today.
                     if !Calendar.current.isDateInToday(day.date) {
                         Text(CalendarAgenda.dayTitle(day.date))
-                            .font(.caption2.weight(.bold)).foregroundStyle(.secondary).textCase(.uppercase)
-                            .padding(.top, 2)
+                            .font(theme.type.label(11, .bold)).foregroundStyle(theme.m3.primary)
+                            .padding(.leading, 4).padding(.bottom, 2)
                     }
-                    ForEach(day.events) { EventLine(event: $0, now: now, compact: !isLarge) }
+                    ForEach(Array(day.events.enumerated()), id: \.element.id) { i, event in
+                        EventLine(event: event, now: now, compact: !isLarge,
+                                  first: i == 0, last: i == day.events.count - 1)
+                    }
                 }
             }
+        }
     }
 
     /// The first `limit` events, keeping their day groups.
@@ -429,24 +435,26 @@ struct CalendarContent: View {
 
     /// An empty day, said nicely, with a peek at what's coming.
     private func freeDay(_ agenda: CalendarAgenda, compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Label(compact ? "Free today" : "No events coming up", systemImage: "sun.max")
-                .font(.callout.weight(.medium))
-                .symbolRenderingMode(.multicolor)
-            if let later = agenda.later ?? agenda.days.first?.events.first {
-                Text("Next: \(later.title) · \(CalendarAgenda.dayTitle(later.start))\(later.allDay ? "" : ", " + later.start.formatted(date: .omitted, time: .shortened))")
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+        HStack(spacing: 10) {
+            Image(systemName: "sun.max.fill")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(theme.m3.onTertiaryContainer)
+                .frame(width: 38, height: 38)
+                .background(ExpressiveShape(kind: .sunny).fill(theme.m3.tertiaryContainer))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(compact ? "Free today" : "No events coming up")
+                    .font(theme.type.title(14)).foregroundStyle(theme.m3.onSurface)
+                if let later = agenda.later ?? agenda.days.first?.events.first {
+                    Text("Next: \(later.title) · \(CalendarAgenda.dayTitle(later.start))\(later.allDay ? "" : ", " + later.start.formatted(date: .omitted, time: .shortened))")
+                        .font(theme.type.body(11)).foregroundStyle(theme.m3.onSurfaceVariant).lineLimit(2)
+                }
             }
         }
+        .m3Row(first: true, last: true)
     }
 
     private var googleHint: some View {
-        Button { EventService.openInternetAccounts() } label: {
-            Label("Add Google Calendar in Internet Accounts", systemImage: "plus.circle")
-                .font(.caption)
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
+        M3Button(title: "Add Google Calendar", symbol: "plus") { EventService.openInternetAccounts() }
     }
 }
 
@@ -504,7 +512,7 @@ struct CalendarChoices: View {
     }
 }
 
-/// Compact month calendar with today highlighted.
+/// Compact month calendar: today in a filled cookie, weekends softer.
 struct MonthGrid: View {
     var now = Date()
     @Environment(\.widgetTheme) private var theme
@@ -522,64 +530,88 @@ struct MonthGrid: View {
         let blanks = (0..<lead).map { -$0 - 1 }  // negative ids: empty leading cells
         let cells = blanks + Array(1...days)
 
-        VStack(alignment: .leading, spacing: 4) {
-            Text(today.formatted(.dateTime.month(.wide))).font(.caption.weight(.semibold)).foregroundStyle(theme.ink)
-                .textCase(.uppercase)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 3) {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(today.formatted(.dateTime.month(.wide))).font(theme.type.label(12, .bold)).foregroundStyle(theme.m3.primary)
+                .padding(.leading, 4)
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 1), count: 7), spacing: 2) {
                 // Header ids are 100+, day ids are the day (or negative for blanks), so the
                 // two ForEach never share an id — shared ids made the grid drop the first week.
                 ForEach(Array(ordered.enumerated()), id: \.offset) { index, symbol in
-                    Text(symbol).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                    Text(symbol).font(.system(size: 9, weight: .bold, design: theme.type.design))
+                        .foregroundStyle(theme.m3.onSurfaceVariant)
                         .id(100 + index)
                 }
                 ForEach(cells, id: \.self) { day in
+                    let isToday = day == todayNumber
                     Text(day > 0 ? String(day) : "")
-                        .font(.system(size: 10, weight: day == todayNumber ? .bold : .regular))
-                        .foregroundStyle(day == todayNumber ? Color.white : Color.primary)
-                        .frame(width: 17, height: 15)
-                        .background(day == todayNumber ? theme.hue : .clear, in: Circle())
+                        .font(.system(size: 10, weight: isToday ? .heavy : .medium, design: theme.type.design))
+                        .foregroundStyle(isToday ? theme.m3.onPrimary : day < todayNumber ? theme.m3.onSurfaceVariant.opacity(0.6) : theme.m3.onSurface)
+                        .frame(width: 19, height: 17)
+                        .background(isToday ? ExpressiveShape(kind: .cookie6).fill(theme.m3.primary).frame(width: 22, height: 22) : nil)
                 }
             }
+            .padding(6)
+            .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(theme.m3.surfaceContainerHighest))
         }
     }
 }
 
-/// One event: color bar, title, time (and place), a progress line while it's
-/// on, and Join for calls. Click opens it in Calendar.
+/// One event in a connected list: color pill, title, time (and place), a wavy
+/// progress line while it's on, and Join for calls. Click opens it in Calendar.
 private struct EventLine: View {
     let event: EventRow
     let now: Date
     var compact = false
+    var first = true
+    var last = true
     @State private var hovering = false
+    @Environment(\.widgetTheme) private var theme
 
     private var happening: Bool { event.isHappening(at: now) }
     private var startsSoon: Bool { !event.allDay && event.start > now && event.start.timeIntervalSince(now) < 15 * 60 }
+    private var joinURL: URL? { happening || startsSoon ? event.meetingURL : nil }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 7) {
-            RoundedRectangle(cornerRadius: 1.5).fill(event.color).frame(width: 3)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(event.title).font((compact ? Font.caption : .callout).weight(.semibold)).lineLimit(compact ? 2 : 1)
+        HStack(alignment: .center, spacing: 9) {
+            Capsule().fill(event.color).frame(width: 5).frame(maxHeight: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(event.title).font(theme.type.label(compact ? 12 : 13, .semibold))
+                    .foregroundStyle(happening ? theme.m3.onPrimaryContainer : theme.m3.onSurface)
+                    .lineLimit(compact ? 2 : 1)
                 HStack(spacing: 4) {
                     if happening {
-                        Text("Now").font(.caption2.weight(.bold)).foregroundStyle(event.color)
+                        Text("Now").font(theme.type.label(10, .heavy)).foregroundStyle(theme.m3.onPrimary)
+                            .padding(.horizontal, 6).padding(.vertical, 1)
+                            .background(Capsule().fill(theme.m3.primary))
                     }
-                    Text(timeText).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                    Text(timeText).font(theme.type.body(11)).foregroundStyle(happening ? theme.m3.onPrimaryContainer.opacity(0.8) : theme.m3.onSurfaceVariant)
+                        .lineLimit(1)
                 }
-                if happening {
-                    ProgressView(value: min(1, max(0, now.timeIntervalSince(event.start) / event.end.timeIntervalSince(event.start))))
-                        .progressViewStyle(.linear).tint(event.color).controlSize(.mini)
+                if happening || (compact && joinURL != nil) {
+                    HStack(spacing: 8) {
+                        if happening {
+                            M3WavyBar(progress: min(1, max(0, now.timeIntervalSince(event.start) / event.end.timeIntervalSince(event.start))), height: 6)
+                                .frame(height: 6)
+                        } else {
+                            Spacer(minLength: 0)
+                        }
+                        // Narrow rows: Join is a round button under the text, so the title keeps its width.
+                        if compact, let url = joinURL {
+                            M3IconButton(symbol: "video.fill", size: 30, prominent: true) { NSWorkspace.shared.open(url) }
+                                .help("Join")
+                        }
+                    }
+                    .padding(.top, 2)
                 }
             }
             Spacer(minLength: 0)
-            if let url = event.meetingURL, happening || startsSoon {
-                Button("Join") { NSWorkspace.shared.open(url) }
-                    .buttonStyle(.borderedProminent).controlSize(.mini).tint(event.color)
+            if !compact, let url = joinURL {
+                M3Button(title: "Join", symbol: "video.fill", filled: true) { NSWorkspace.shared.open(url) }
+                    .fixedSize()
             }
         }
-        .padding(.vertical, 2)
-        .padding(.horizontal, 4)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Color.primary.opacity(hovering ? 0.08 : 0)))
+        .m3Row(first: first, last: last,
+               fill: happening ? theme.m3.primaryContainer : hovering ? theme.m3.surfaceContainerHigh : nil)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture { EventService.open(event) }
@@ -594,4 +626,3 @@ private struct EventLine: View {
         return time
     }
 }
-
