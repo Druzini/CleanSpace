@@ -372,10 +372,21 @@ struct CalendarContent: View {
         }
     }
 
+    /// As many of the first `limit` events as fit the height: day headers take room
+    /// too, so a fixed count can run past the bottom of the widget.
     @ViewBuilder private func list(_ agenda: CalendarAgenda, limit: Int) -> some View {
         if agenda.isEmpty {
             freeDay(agenda, compact: false)
         } else {
+            ViewThatFits(in: .vertical) {
+                ForEach((1...max(1, limit)).reversed(), id: \.self) { count in
+                    rows(agenda, limit: count)
+                }
+            }
+        }
+    }
+
+    private func rows(_ agenda: CalendarAgenda, limit: Int) -> some View {
             VStack(alignment: .leading, spacing: 6) {
                 if agenda.today.isEmpty {
                     Label("Nothing else today", systemImage: "checkmark.circle")
@@ -391,7 +402,6 @@ struct CalendarContent: View {
                     ForEach(day.events) { EventLine(event: $0, now: now, compact: !isLarge) }
                 }
             }
-        }
     }
 
     /// The first `limit` events, keeping their day groups.
@@ -497,17 +507,21 @@ struct MonthGrid: View {
         let todayNumber = cal.component(.day, from: today)
         let symbols = cal.veryShortWeekdaySymbols
         let ordered = Array(symbols[(cal.firstWeekday - 1)...] + symbols[..<(cal.firstWeekday - 1)])
-        let cells: [Int?] = Array(repeating: nil, count: lead) + (1...days).map { $0 }
+        let blanks = (0..<lead).map { -$0 - 1 }  // negative ids: empty leading cells
+        let cells = blanks + Array(1...days)
 
         VStack(alignment: .leading, spacing: 4) {
             Text(today.formatted(.dateTime.month(.wide))).font(.caption.weight(.semibold)).foregroundStyle(.red)
                 .textCase(.uppercase)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 3) {
-                ForEach(Array(ordered.enumerated()), id: \.offset) { _, symbol in
+                // Header ids are 100+, day ids are the day (or negative for blanks), so the
+                // two ForEach never share an id — shared ids made the grid drop the first week.
+                ForEach(Array(ordered.enumerated()), id: \.offset) { index, symbol in
                     Text(symbol).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+                        .id(100 + index)
                 }
-                ForEach(Array(cells.enumerated()), id: \.offset) { _, day in
-                    Text(day.map(String.init) ?? "")
+                ForEach(cells, id: \.self) { day in
+                    Text(day > 0 ? String(day) : "")
                         .font(.system(size: 10, weight: day == todayNumber ? .bold : .regular))
                         .foregroundStyle(day == todayNumber ? Color.white : Color.primary)
                         .frame(width: 17, height: 15)

@@ -115,6 +115,13 @@ enum SnapshotTool {
                 // Calendar widget: every size, month grid, and its access, loading and free-day states.
                 do {
                     let agenda = CalendarAgenda.sample()
+                    // One all-day event per day: day headers eat room, so the list must stop where it fits.
+                    let startOfToday = Calendar.current.startOfDay(for: Date())
+                    let holidays = CalendarAgenda(events: (0..<4).map { day in
+                        let start = startOfToday.addingTimeInterval(Double(day) * 86_400)
+                        return EventRow(id: "h\(day)", title: "Hanukkah (Day \(day + 4))", start: start,
+                                        end: start.addingTimeInterval(86_400), allDay: true, color: .purple)
+                    }, now: Date(), days: 7)
                     let free = CalendarAgenda(events: [EventRow(id: "x", title: "Team offsite", start: Date().addingTimeInterval(86_400 * 4),
                                                                 end: Date().addingTimeInterval(86_400 * 4 + 3600), allDay: false, color: .orange)],
                                               now: Date(), days: 3)
@@ -139,12 +146,13 @@ enum SnapshotTool {
                             card(.large, AnyView(CalendarContent(state: .agenda(agenda), size: .large, showMonth: true, showGoogleHint: true)))
                             VStack(alignment: .leading, spacing: 16) {
                                 card(.large, AnyView(CalendarContent(state: .agenda(free), size: .large, showGoogleHint: true)))
+                                card(.medium, AnyView(CalendarContent(state: .agenda(holidays), size: .medium)))
                             }
                             card(.tall, AnyView(CalendarContent(state: .loading, size: .tall)))
                         }
                         .padding(24)
                     }.injecting(state)
-                    if let rep = render(sheet, size: CGSize(width: 1780, height: 600), wait: 0.4) {
+                    if let rep = render(sheet, size: CGSize(width: 1780, height: 800), wait: 0.4) {
                         write(rep, to: options.out.appendingPathComponent("calendar.png"))
                         print("✓ calendar")
                     }
