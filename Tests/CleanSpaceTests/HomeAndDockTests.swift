@@ -270,3 +270,29 @@ struct CalendarTests {
         #expect(t.position(at: start.addingTimeInterval(5)) == 10)
     }
 }
+
+@Suite struct ClockAndPomodoroTests {
+    @Test func everyFourthBreakIsLong() {
+        #expect(PomodoroPlan.next(after: .focus, done: 1) == .rest)
+        #expect(PomodoroPlan.next(after: .focus, done: 4) == .longRest)
+        #expect(PomodoroPlan.next(after: .focus, done: 8) == .longRest)
+        #expect(PomodoroPlan.next(after: .rest, done: 3) == .idle)
+        #expect(PomodoroPlan.next(after: .longRest, done: 4) == .idle)
+        #expect(PomodoroPlan.minutes(for: .longRest, focus: 25, rest: 5, longRest: 15) == 15)
+        #expect(PomodoroContent.clock(59.2) == "01:00")
+    }
+
+    @Test func zonesAndHands() {
+        let utc = TimeZone(identifier: "UTC")!
+        let date = Date(timeIntervalSince1970: 3 * 3600 + 15 * 60)  // 03:15:00 UTC
+        let hands = ClockZone.hands(date, in: utc)
+        #expect(hands.hour == 97.5)
+        #expect(hands.minute == 90)
+        #expect(ClockZone.offset(of: TimeZone(identifier: "Asia/Kolkata")!, at: date, from: utc) == "+5h 30m")
+        #expect(ClockZone.offset(of: utc, at: date, from: utc) == "Same time")
+        #expect(ClockZone.title(id: "America/New_York", label: "") == "New York")
+        #expect(ClockZone.title(id: "", label: "") == nil)
+        #expect(ClockZone.title(id: "Nowhere/Fake", label: "") == nil)
+        #expect(ClockZone.title(id: "", label: "Home") == "Home")
+    }
+}

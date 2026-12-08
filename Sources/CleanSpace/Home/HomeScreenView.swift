@@ -407,8 +407,21 @@ private struct WidgetConfigView: View {
             Section(widget.kind.title) {
                 switch widget.kind {
                 case .clock:
-                    TextField("Label", text: home.binding(widget.id, "label"), prompt: Text("e.g. New York"))
-                    TextField("Time zone", text: home.binding(widget.id, "timezone"), prompt: Text("e.g. America/New_York"))
+                    Picker("Face", selection: home.binding(widget.id, "face", default: "digital")) {
+                        Text("Digital").tag("digital")
+                        Text("Analog").tag("analog")
+                    }
+                    Picker("Time zone", selection: home.binding(widget.id, "timezone")) {
+                        Text("This Mac").tag("")
+                        Divider()
+                        ForEach(ClockZone.cities, id: \.id) { Text($0.name).tag($0.id) }
+                        // A zone typed in an older version stays selectable.
+                        let current = widget.string("timezone")
+                        if !current.isEmpty, !ClockZone.cities.contains(where: { $0.id == current }) {
+                            Text(current).tag(current)
+                        }
+                    }
+                    TextField("Label", text: home.binding(widget.id, "label"), prompt: Text("The city's name"))
                     Toggle("24-hour", isOn: home.boolBinding(widget.id, "24h", default: true))
                     Toggle("Seconds", isOn: home.boolBinding(widget.id, "seconds", default: false))
                     Toggle("Greeting", isOn: home.boolBinding(widget.id, "greeting", default: true))
@@ -454,6 +467,11 @@ private struct WidgetConfigView: View {
                     Picker("Break", selection: home.binding(widget.id, "rest", default: "5")) {
                         ForEach(["5", "10", "15"], id: \.self) { Text("\($0) min").tag($0) }
                     }
+                    Picker("Daily goal", selection: home.binding(widget.id, "goal", default: "8")) {
+                        ForEach(["4", "6", "8", "10", "12"], id: \.self) { Text("\($0) sessions").tag($0) }
+                    }
+                    Text("Every 4th break is a long one (15 min). You get a notification when a session or break ends.")
+                        .font(.caption).foregroundStyle(.secondary)
                 case .nowPlaying:
                     NowPlayingOptions()
                 case .workspaces, .recents, .inbox, .games:

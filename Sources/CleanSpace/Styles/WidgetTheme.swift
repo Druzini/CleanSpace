@@ -182,8 +182,8 @@ struct WidgetSurface<S: InsettableShape>: View {
                 shape.fill(Color.white.opacity(0.84))
                 shape.fill(glow(0.13))
             case .neon:
-                shape.fill(Color.black.opacity(0.66))
-                shape.fill(glow(0.16))
+                shape.fill(Color.black.opacity(0.8))
+                shape.fill(glow(0.18))
             }
         }
     }

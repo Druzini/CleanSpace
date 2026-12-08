@@ -224,6 +224,50 @@ enum SnapshotTool {
                         print("✓ nowplaying")
                     }
                 }
+                // Every widget in every style, one sheet per style: how each look carries the widgets' colors.
+                let activeBefore = state.styles.activeID
+                for style in state.styles.styles where style.isBuiltIn {
+                    state.applyStyle(style.id, animated: false)
+                    let now = Date()
+                    let card = { (kind: WidgetKind, size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: kind, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: style)
+                        VStack(alignment: .leading, spacing: 16) {
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.clock, .small, AnyView(ClockContent(date: now, size: .small)))
+                                card(.clock, .small, AnyView(ClockContent(date: now, size: .small, face: .analog, seconds: true)))
+                                card(.clock, .medium, AnyView(ClockContent(date: now, size: .medium, face: .analog,
+                                                                           zone: TimeZone(identifier: "America/New_York")!,
+                                                                           title: "New York", use24h: false, seconds: true)))
+                                card(.weather, .small, AnyView(WeatherContent(report: .sample(), size: .small)))
+                                card(.calendar, .small, AnyView(CalendarContent(state: .agenda(.sample(now: now)), size: .small, now: now)))
+                                card(.system, .small, AnyView(SystemContent(snapshot: .sample(), size: .small)))
+                            }
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.pomodoro, .small, AnyView(PomodoroContent(phase: .focus, remaining: 14 * 60 + 32, progress: 0.42,
+                                                                                isRunning: true, sessions: 3, endDate: now.addingTimeInterval(872), size: .small)))
+                                card(.pomodoro, .medium, AnyView(PomodoroContent(phase: .rest, remaining: 3 * 60 + 5, progress: 0.38,
+                                                                                 isRunning: true, sessions: 4, goal: 6,
+                                                                                 endDate: now.addingTimeInterval(185), size: .medium)))
+                                card(.pomodoro, .large, AnyView(PomodoroContent(phase: .focus, remaining: 18 * 60, progress: 0.28,
+                                                                                isRunning: true, sessions: 2, endDate: now.addingTimeInterval(1080), size: .large)))
+                                card(.nowPlaying, .small, AnyView(NowPlayingContent(track: .sample(), size: .small)))
+                                card(.pomodoro, .small, AnyView(PomodoroContent(phase: .idle, remaining: 25 * 60, progress: 0,
+                                                                                isRunning: false, sessions: 0, size: .small)))
+                            }
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1500, height: 640), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("widgets-\(style.id).png"))
+                        print("✓ widgets-\(style.id)")
+                    }
+                }
+                state.applyStyle(activeBefore, animated: false)
                 // App menu strip beside the Dock: menu titles, then "File" opened inside the strip.
                 let titles = ["File", "Edit", "View", "History", "Bookmarks", "Profiles", "Tab", "Window", "Help"]
                     .enumerated().map { AppMenuItem(id: $0.offset, title: $0.element, hasSubmenu: true) }
