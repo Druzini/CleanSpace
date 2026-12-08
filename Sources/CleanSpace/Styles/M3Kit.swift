@@ -403,18 +403,46 @@ struct M3EmptyState: View {
     var compact = false
     @Environment(\.widgetTheme) private var theme
 
+    /// Whichever fits the room: stacked and roomy, stacked and small, or side by side.
     var body: some View {
-        VStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.system(size: compact ? 16 : 22, weight: .bold))
-                .foregroundStyle(theme.m3.onTertiaryContainer)
-                .frame(width: compact ? 44 : 60, height: compact ? 44 : 60)
-                .background(ExpressiveShape(kind: .cookie6).fill(theme.m3.tertiaryContainer))
-            Text(title)
-                .font(theme.type.label(12, .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
-                .multilineTextAlignment(.center).lineLimit(3).minimumScaleFactor(0.8)
-            if let actionTitle, let action { M3Button(title: actionTitle, action: action) }
+        ViewThatFits(in: .vertical) {
+            if !compact { stacked(big: true) }
+            stacked(big: false)
+            sideways
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func symbolCookie(_ side: CGFloat) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: side * 0.37, weight: .bold))
+            .foregroundStyle(theme.m3.onTertiaryContainer)
+            .frame(width: side, height: side)
+            .background(ExpressiveShape(kind: .cookie6).fill(theme.m3.tertiaryContainer))
+    }
+
+    private var text: some View {
+        Text(title)
+            .font(theme.type.label(12, .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
+    }
+
+    private func stacked(big: Bool) -> some View {
+        VStack(spacing: 8) {
+            symbolCookie(big ? 60 : 44)
+            text.multilineTextAlignment(.center).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            if let actionTitle, let action { M3Button(title: actionTitle, action: action) }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private var sideways: some View {
+        HStack(spacing: 10) {
+            symbolCookie(40)
+            VStack(alignment: .leading, spacing: 6) {
+                text.lineLimit(2).minimumScaleFactor(0.85)
+                if let actionTitle, let action { M3Button(title: actionTitle, action: action) }
+            }
+            Spacer(minLength: 0)
+        }
     }
 }

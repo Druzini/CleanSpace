@@ -6,60 +6,66 @@ import AppKit
 struct WorkspacesPanel: View {
     @EnvironmentObject private var store: WorkspaceStore
     @EnvironmentObject private var state: AppState
+    @Environment(\.widgetTheme) private var theme
 
     var body: some View {
-        GlassPanel(title: "Workspaces", systemImage: "square.stack.3d.up",
-                   accessory: AnyView(Button { state.openSettings() } label: { Image(systemName: "plus") }
-                    .buttonStyle(.borderless))) {
+        GlassPanel(title: "Workspaces", systemImage: "square.stack.3d.up.fill",
+                   accessory: AnyView(M3IconButton(symbol: "plus", size: 28) { state.openSettings() }.help("New Workspace"))) {
             if store.workspaces.isEmpty {
                 EmptyHint(text: "Create a workspace in Settings to launch a set of apps in one click.")
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 10)], spacing: 10) {
-                    ForEach(store.workspaces) { workspace in
-                        Button { WorkspaceLauncher.activate(workspace) } label: {
-                            // A tile filled with the workspace's own color, white type on top.
-                            let color = workspace.color.swiftUI
-                            VStack(alignment: .leading, spacing: 6) {
-                                Image(systemName: workspace.symbol)
-                                    .font(.title2.weight(.semibold))
-                                Spacer(minLength: 0)
-                                Text(workspace.name).font(.subheadline.weight(.bold)).lineLimit(1)
-                                HStack(spacing: 4) {
-                                    Text("\(workspace.apps.count) apps")
-                                    if !workspace.windows.isEmpty {
-                                        Image(systemName: "macwindow.on.rectangle")
-                                            .help("\(workspace.windows.count) saved windows")
-                                    }
+                let list = store.workspaces
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 4)], spacing: 4) {
+                    ForEach(Array(list.enumerated()), id: \.element.id) { i, workspace in
+                        Button { WorkspaceLauncher.activate(workspace) } label: { tile(workspace, index: i, count: list.count) }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Activate") { WorkspaceLauncher.activate(workspace) }
+                                Button("Save Current Window Layout") {
+                                    WorkspaceLauncher.captureLayout(of: workspace.id, in: store)
                                 }
-                                .font(.caption).opacity(0.85)
-                            }
-                            .foregroundStyle(.white)
-                            .padding(12)
-                            .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
-                            .background(LinearGradient(colors: [color, color.mixed(with: .black, by: 0.35)],
-                                                       startPoint: .topLeading, endPoint: .bottomTrailing),
-                                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .shadow(color: color.opacity(0.35), radius: 6, y: 3)
-                            .neonGlow(color, radius: 5)
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button("Activate") { WorkspaceLauncher.activate(workspace) }
-                            Button("Save Current Window Layout") {
-                                WorkspaceLauncher.captureLayout(of: workspace.id, in: store)
-                            }
-                            if !workspace.windows.isEmpty {
-                                Button("Forget Window Layout") {
-                                    if let i = store.workspaces.firstIndex(where: { $0.id == workspace.id }) {
-                                        store.workspaces[i].windows = []
+                                if !workspace.windows.isEmpty {
+                                    Button("Forget Window Layout") {
+                                        if let i = store.workspaces.firstIndex(where: { $0.id == workspace.id }) {
+                                            store.workspaces[i].windows = []
+                                        }
                                     }
                                 }
                             }
-                        }
                     }
                 }
             }
         }
+    }
+
+    /// A tonal tile in the workspace's own color family, its symbol in a cookie.
+    private func tile(_ workspace: Workspace, index: Int, count: Int) -> some View {
+        let scheme = MaterialScheme(seed: workspace.color.swiftUI, dark: theme.m3.isDark)
+        return VStack(alignment: .leading, spacing: 4) {
+            Image(systemName: workspace.symbol)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(scheme.onPrimary)
+                .frame(width: 36, height: 36)
+                .background(ExpressiveShape(kind: .pick(index)).fill(scheme.primary))
+                .neonGlow(scheme.primary, radius: 5)
+            Spacer(minLength: 4)
+            Text(workspace.name).font(theme.type.title(14)).foregroundStyle(scheme.onPrimaryContainer).lineLimit(1)
+            HStack(spacing: 4) {
+                Text("\(workspace.apps.count) apps")
+                if !workspace.windows.isEmpty {
+                    Image(systemName: "macwindow.on.rectangle").help("\(workspace.windows.count) saved windows")
+                }
+                if !workspace.tabs.isEmpty {
+                    Image(systemName: "globe").help("Saved browser tabs")
+                }
+            }
+            .font(theme.type.label(11, .medium)).foregroundStyle(scheme.onPrimaryContainer.opacity(0.75))
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 96, alignment: .leading)
+        .background(UnevenRoundedRectangle(cornerRadii: .grid(index, count: count), style: .continuous)
+            .fill(scheme.primaryContainer))
+        .contentShape(Rectangle())
     }
 }
 
@@ -67,26 +73,39 @@ struct WorkspacesPanel: View {
 
 struct RecentsPanel: View {
     @EnvironmentObject private var recents: RecentItemsProvider
+    @Environment(\.widgetTheme) private var theme
 
     var body: some View {
         GlassPanel(title: "Recent", systemImage: "clock.arrow.circlepath") {
             if !recents.apps.isEmpty {
-                HStack(spacing: 10) {
-                    ForEach(recents.apps.prefix(7)) { app in
-                        Button { NSWorkspace.shared.openApplication(at: app.url, configuration: .init()) } label: {
-                            Image(nsImage: app.icon).resizable().interpolation(.high).frame(width: 40, height: 40)
-                                .shadow(color: .black.opacity(0.18), radius: 3, y: 2)
-                        }
-                        .buttonStyle(.plain)
-                        .help(app.name)
-                    }
+                // Apps as a strip of tonal tiles, big corners only at the ends; as many as fit.
+                let all = Array(recents.apps.prefix(7))
+                ViewThatFits(in: .horizontal) {
+                    ForEach((1...all.count).reversed(), id: \.self) { n in appStrip(Array(all.prefix(n))) }
                 }
-                Divider()
             }
             if recents.files.isEmpty {
                 EmptyHint(text: "Files you open will appear here.")
             } else {
-                ForEach(recents.files.prefix(8)) { FileRow(item: $0) }
+                FileList(items: Array(recents.files.prefix(8)))
+            }
+        }
+    }
+}
+
+extension RecentsPanel {
+    fileprivate func appStrip(_ apps: [AppItem]) -> some View {
+        HStack(spacing: 3) {
+            ForEach(Array(apps.enumerated()), id: \.element.id) { i, app in
+                Button { NSWorkspace.shared.openApplication(at: app.url, configuration: .init()) } label: {
+                    Image(nsImage: app.icon).resizable().interpolation(.high).frame(width: 34, height: 34)
+                        .padding(6)
+                        .frame(minWidth: 46, maxWidth: .infinity)
+                        .background(UnevenRoundedRectangle(cornerRadii: .connected(first: i == 0, last: i == apps.count - 1).sideways,
+                                                           style: .continuous).fill(theme.m3.surfaceContainerHighest))
+                }
+                .buttonStyle(.plain)
+                .help(app.name)
             }
         }
     }
@@ -102,51 +121,70 @@ struct InboxPanel: View {
         GlassPanel(title: "Inbox", systemImage: "tray.and.arrow.down",
                    accessory: AnyView(cleanButton)) {
             if inbox.items.isEmpty {
-                EmptyHint(text: "All clear. New files from Desktop and Downloads land here.")
+                M3EmptyState(symbol: "tray.fill", title: "All clear. New files from Desktop and Downloads land here.", compact: true)
             } else {
-                ForEach(inbox.items.prefix(10)) { FileRow(item: $0, showSource: true) }
+                FileList(items: Array(inbox.items.prefix(10)), showSource: true)
             }
             if let last = cleaner.lastResult {
                 HStack {
-                    Text("Filed \(last.moves.count) items").font(.caption).foregroundStyle(.secondary)
+                    M3Chip(text: "Filed \(last.moves.count) items", symbol: "checkmark", tonal: true)
                     Spacer()
-                    Button("Undo") { cleaner.undoLast() }.controlSize(.small)
+                    M3Button(title: "Undo", symbol: "arrow.uturn.backward") { cleaner.undoLast() }
                 }
             }
         }
     }
 
     private var cleanButton: some View {
-        Button {
+        M3Button(title: "Clean Now", symbol: "wand.and.stars", filled: true) {
             cleaner.cleanDesktop()
             inbox.refresh()
-        } label: {
-            Label("Clean Now", systemImage: "wand.and.stars")
         }
-        .controlSize(.small)
+        .fixedSize()
     }
 }
 
 // MARK: - Shared rows
 
+/// Files as a connected list that fades out where it runs past the bottom.
+struct FileList: View {
+    let items: [FileItem]
+    var showSource = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                FileRow(item: item, showSource: showSource, first: i == 0, last: i == items.count - 1)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .clipped()
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0.85), .init(color: .black.opacity(0.1), location: 1)],
+                             startPoint: .top, endPoint: .bottom))
+    }
+}
+
 struct FileRow: View {
     let item: FileItem
     var showSource = false
+    var first = true
+    var last = true
     @State private var hovering = false
+    @Environment(\.widgetTheme) private var theme
 
     var body: some View {
         HStack(spacing: 10) {
             Image(nsImage: NSWorkspace.shared.icon(forFile: item.url.path))
-                .resizable().frame(width: 22, height: 22)
+                .resizable().frame(width: 24, height: 24)
             VStack(alignment: .leading, spacing: 1) {
-                Text(item.name).lineLimit(1).truncationMode(.middle)
+                Text(item.name).font(theme.type.body(13, .medium)).foregroundStyle(theme.m3.onSurface)
+                    .lineLimit(1).truncationMode(.middle)
                 Text(showSource ? item.sourceLabel : item.date.formatted(.relative(presentation: .named)))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(theme.type.body(11)).foregroundStyle(theme.m3.onSurfaceVariant)
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 6).padding(.vertical, 3)
-        .background(.primary.opacity(hovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .m3Row(first: first, last: last, fill: hovering ? theme.m3.surfaceContainerHigh : nil)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .onTapGesture(count: 2) { NSWorkspace.shared.open(item.url) }
@@ -160,9 +198,11 @@ struct FileRow: View {
 
 struct EmptyHint: View {
     let text: String
+    @Environment(\.widgetTheme) private var theme
     var body: some View {
-        Text(text).font(.callout).foregroundStyle(.secondary)
+        Text(text).font(theme.type.body(12, .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.vertical, 6)
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(theme.m3.surfaceContainerHigh))
     }
 }
