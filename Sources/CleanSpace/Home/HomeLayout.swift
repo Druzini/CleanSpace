@@ -80,7 +80,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .weather: "Current conditions and forecast for a city."
         case .calendar: "Upcoming events from Calendar."
         case .reminders: "Your open reminders. Click to complete."
-        case .system: "CPU, memory, disk, battery and network."
+        case .system: "CPU, memory, disk, battery, network and the busiest apps."
         case .notes: "A sticky note."
         case .todo: "A simple checklist kept in CleanSpace."
         case .workspaces: "Launch your workspaces."
@@ -99,7 +99,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .weather: [.small, .medium, .large]
         case .calendar: [.medium, .small, .large, .tall]
         case .reminders: [.medium, .small, .tall, .large]
-        case .system: [.small, .medium, .tall]
+        case .system: [.small, .medium, .tall, .large]
         case .notes: [.small, .medium, .large, .tall, .wide]
         case .todo: [.tall, .small, .medium, .large]
         case .workspaces: [.medium, .large, .wide]

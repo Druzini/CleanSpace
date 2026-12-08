@@ -419,6 +419,9 @@ private struct WidgetConfigView: View {
                     Toggle("Disk", isOn: home.boolBinding(widget.id, "disk", default: true))
                     Toggle("Battery", isOn: home.boolBinding(widget.id, "battery", default: true))
                     Toggle("Network", isOn: home.boolBinding(widget.id, "network", default: true))
+                    Toggle("Busiest apps", isOn: home.boolBinding(widget.id, "apps", default: true))
+                    Text("Busiest apps show in the Tall and Large sizes. Click the widget to open Activity Monitor.")
+                        .font(.caption).foregroundStyle(.secondary)
                 case .notes:
                     Picker("Text size", selection: home.binding(widget.id, "fontSize", default: "14")) {
                         ForEach(["12", "14", "17", "22", "28"], id: \.self) { Text($0).tag($0) }

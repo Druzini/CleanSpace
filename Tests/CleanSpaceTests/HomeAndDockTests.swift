@@ -186,3 +186,43 @@ struct CalendarTests {
         #expect(EventAccess(.writeOnly) == .denied)
     }
 }
+
+@Suite struct SystemWidgetTests {
+    @Test func helpersCountTowardTheirApp() {
+        #expect(SystemFormat.appBundle(of: "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Framework.framework/Helpers/Google Chrome Helper (Renderer).app/Contents/MacOS/Google Chrome Helper (Renderer)")
+                == "/Applications/Google Chrome.app")
+        #expect(SystemFormat.appBundle(of: "/usr/libexec/trustd") == nil)
+    }
+
+    @Test func busiestAppsAreRankedByShareOfTheMac() {
+        let ranked = TopApps.rank(previous: ["/A.app": 10, "/B.app": 5, "/C.app": 1, "/Idle.app": 3],
+                                  current: ["/A.app": 12, "/B.app": 9, "/C.app": 1.001, "/Idle.app": 3, "/New.app": 4],
+                                  interval: 2, cores: 8)
+        #expect(ranked.map(\.path) == ["/B.app", "/A.app"])
+        #expect(abs(ranked[0].cpu - 0.25) < 0.0001)  // 4 s of CPU over 2 s on 8 cores
+        #expect(TopApps.rank(previous: [:], current: ["/A.app": 1], interval: 0, cores: 8).isEmpty)
+    }
+
+    @Test func batteryLines() {
+        #expect(BatteryState(percent: 60, charging: false, onPower: false, minutesLeft: 125).line == "2:05 left")
+        #expect(BatteryState(percent: 60, charging: true, onPower: true, minutesLeft: 40).line == "Full in 0:40")
+        #expect(BatteryState(percent: 100, charging: false, onPower: true, minutesLeft: nil).line == "Charged")
+        #expect(BatteryState(percent: 60, charging: false, onPower: false, minutesLeft: nil).line == "Estimating…")
+    }
+
+    @Test func pressureAndFormatting() {
+        #expect(MemoryPressure(level: 1) == .normal)
+        #expect(MemoryPressure(level: 2) == .warning)
+        #expect(MemoryPressure(level: 4) == .critical)
+        #expect(SystemFormat.rate(200) == "0 KB/s")
+        #expect(SystemFormat.percent(0.456) == "46%")
+        #expect(SystemFormat.duration(minutes: 65) == "1:05")
+    }
+
+    @Test func historyKeepsTheLastTwoMinutes() {
+        var history: [Double] = []
+        for i in 0..<100 { history = SystemSnapshot.appending(Double(i), to: history) }
+        #expect(history.count == SystemSnapshot.historyLength)
+        #expect(history.last == 99)
+    }
+}

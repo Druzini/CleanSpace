@@ -157,6 +157,36 @@ enum SnapshotTool {
                         print("✓ calendar")
                     }
                 }
+                // System widget: every size, a desktop Mac without a battery, and memory pressure.
+                do {
+                    let mac = SystemSnapshot.sample()
+                    let desktop = SystemSnapshot.sample(battery: false, pressure: .warning)
+                    let card = { (size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: .system, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: state.styles.active)
+                        HStack(alignment: .top, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.small, AnyView(SystemContent(snapshot: mac, size: .small)))
+                                card(.small, AnyView(SystemContent(snapshot: desktop, size: .small)))
+                            }
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.medium, AnyView(SystemContent(snapshot: mac, size: .medium)))
+                                card(.medium, AnyView(SystemContent(snapshot: desktop, size: .medium)))
+                            }
+                            card(.tall, AnyView(SystemContent(snapshot: mac, size: .tall)))
+                            card(.large, AnyView(SystemContent(snapshot: mac, size: .large)))
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1500, height: 600), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("system.png"))
+                        print("✓ system")
+                    }
+                }
                 // App menu strip beside the Dock: menu titles, then "File" opened inside the strip.
                 let titles = ["File", "Edit", "View", "History", "Bookmarks", "Profiles", "Tab", "Window", "Help"]
                     .enumerated().map { AppMenuItem(id: $0.offset, title: $0.element, hasSubmenu: true) }

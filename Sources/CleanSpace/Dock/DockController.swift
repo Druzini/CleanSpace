@@ -522,9 +522,9 @@ private struct TaskbarTray: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            if let battery = monitor.battery {
-                Image(systemName: monitor.charging ? "battery.100.bolt" : batterySymbol(battery))
-                    .help("\(battery)%")
+            if let battery = monitor.snapshot.battery {
+                Image(systemName: battery.charging ? "battery.100.bolt" : batterySymbol(battery.percent))
+                    .help("\(battery.percent)% · \(battery.line)")
             }
             TimelineView(.everyMinute) { context in
                 VStack(alignment: .trailing, spacing: 0) {
@@ -534,6 +534,7 @@ private struct TaskbarTray: View {
             }
         }
         .onAppear { monitor.start() }
+        .onDisappear { monitor.stop() }
     }
 
     private func batterySymbol(_ level: Int) -> String {
