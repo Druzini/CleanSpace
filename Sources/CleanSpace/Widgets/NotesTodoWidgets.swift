@@ -57,75 +57,79 @@ struct ProgressBadge: View {
     @Environment(\.widgetTheme) private var theme
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 6) {
+            M3WavyRing(progress: total > 0 ? Double(done) / Double(total) : 0, lineWidth: 4, wavy: false,
+                       track: theme.m3.onSecondaryContainer.opacity(0.18))
+                .frame(width: 16, height: 16)
+                .animation(.spring(duration: 0.4), value: done)
             Text(total - done == 0 ? "Done" : "\(total - done) left")
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary).monospacedDigit()
-            ZStack {
-                Circle().stroke(theme.hue.opacity(0.2), lineWidth: 3)
-                Circle().trim(from: 0, to: total > 0 ? Double(done) / Double(total) : 0)
-                    .stroke(theme.hue, style: StrokeStyle(lineWidth: 3, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
-                    .animation(.spring(duration: 0.4), value: done)
-                    .neonGlow(radius: 3)
-            }
-            .frame(width: 15, height: 15)
+                .font(theme.type.label(12, .bold)).monospacedDigit()
         }
+        .foregroundStyle(theme.m3.onSecondaryContainer)
+        .padding(.leading, 5).padding(.trailing, 10).padding(.vertical, 4)
+        .background(Capsule().fill(theme.m3.secondaryContainer))
+        .fixedSize()
     }
 }
 
-/// A round checkbox in the widget's color; ticking it plays a short pop.
+/// Material's expressive checkbox: an outlined circle that pops into a filled cookie.
 struct CheckCircle: View {
     let checked: Bool
     var color: Color?
     @Environment(\.widgetTheme) private var theme
 
     var body: some View {
-        let c = color ?? theme.hue
+        let c = color ?? theme.m3.primary
         ZStack {
-            Circle().strokeBorder(checked ? c : c.opacity(0.55), lineWidth: 1.6)
             if checked {
-                Circle().fill(c).padding(0.5)
-                Image(systemName: "checkmark").font(.system(size: 8, weight: .heavy)).foregroundStyle(.white)
-                    .transition(.scale.combined(with: .opacity))
+                ExpressiveShape(kind: .cookie9).fill(c)
+                Image(systemName: "checkmark").font(.system(size: 9, weight: .heavy)).foregroundStyle(theme.m3.onPrimary)
+            } else {
+                Circle().strokeBorder(c.opacity(0.8), lineWidth: 2).padding(1)
             }
         }
-        .frame(width: 17, height: 17)
+        .frame(width: 20, height: 20)
         .neonGlow(checked ? c : .clear, radius: 4)
+        .scaleEffect(checked ? 1.08 : 1)
         .animation(.spring(duration: 0.3, bounce: 0.5), value: checked)
     }
 }
 
+/// A row of a connected checklist.
 struct ChecklistRow: View {
     let title: String
     var detail: String = ""
-    var detailColor: Color = .secondary
+    var detailColor: Color?
     var color: Color?
     let checked: Bool
+    var first = true
+    var last = true
     let toggle: () -> Void
     var delete: (() -> Void)?
     @State private var hovering = false
+    @Environment(\.widgetTheme) private var theme
 
     var body: some View {
-        HStack(alignment: .top, spacing: 9) {
+        HStack(alignment: .center, spacing: 10) {
             Button(action: toggle) { CheckCircle(checked: checked, color: color) }
                 .buttonStyle(.plain)
-                .padding(.top, 1)
             VStack(alignment: .leading, spacing: 1) {
                 Text(title)
-                    .font(.callout)
-                    .strikethrough(checked, color: .secondary)
-                    .foregroundStyle(checked ? .secondary : .primary)
+                    .font(theme.type.body(13, .medium))
+                    .strikethrough(checked, color: theme.m3.onSurfaceVariant)
+                    .foregroundStyle(checked ? theme.m3.onSurfaceVariant : theme.m3.onSurface)
                     .lineLimit(2)
                 if !detail.isEmpty {
-                    Text(detail).font(.caption2.weight(.medium)).foregroundStyle(detailColor)
+                    Text(detail).font(theme.type.label(11, .semibold)).foregroundStyle(detailColor ?? theme.m3.onSurfaceVariant)
                 }
             }
             Spacer(minLength: 0)
             if hovering, let delete {
                 Button(action: delete) { Image(systemName: "xmark").font(.system(size: 9, weight: .bold)) }
-                    .buttonStyle(.plain).foregroundStyle(.tertiary).help("Delete")
+                    .buttonStyle(.plain).foregroundStyle(theme.m3.onSurfaceVariant).help("Delete")
             }
         }
+        .m3Row(first: first, last: last, fill: checked ? theme.m3.surfaceContainer : hovering ? theme.m3.surfaceContainerHigh : nil)
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
         .contextMenu {
@@ -135,7 +139,7 @@ struct ChecklistRow: View {
     }
 }
 
-/// The "add" line at the bottom of a list.
+/// The "add" line at the bottom of a list: a tonal pill with a filled plus.
 struct AddRow: View {
     let prompt: String
     let add: (String) -> Void
@@ -145,10 +149,14 @@ struct AddRow: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            Image(systemName: "plus.circle.fill").font(.system(size: 17)).foregroundStyle(theme.ink)
-                .neonGlow(radius: 3)
+            Image(systemName: "plus").font(.system(size: 11, weight: .heavy)).foregroundStyle(theme.m3.onPrimary)
+                .frame(width: 22, height: 22)
+                .background(ExpressiveShape(kind: .cookie6).fill(theme.m3.primary))
+                .neonGlow(theme.m3.primary, radius: 3)
             TextField(prompt, text: $text)
                 .textFieldStyle(.plain)
+                .font(theme.type.body(13, .medium))
+                .foregroundStyle(theme.m3.onSurface)
                 .focused($focused)
                 .onSubmit {
                     let title = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -159,8 +167,9 @@ struct AddRow: View {
                 }
         }
         .padding(.vertical, 6)
-        .padding(.horizontal, 8)
-        .background(.primary.opacity(focused ? 0.08 : 0.04), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+        .padding(.leading, 6).padding(.trailing, 12)
+        .background(Capsule().fill(focused ? theme.m3.primaryContainer : theme.m3.surfaceContainerHigh))
+        .animation(.easeOut(duration: 0.2), value: focused)
     }
 }
 
@@ -171,15 +180,17 @@ struct ListDoneState: View {
     @Environment(\.widgetTheme) private var theme
 
     var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: allDone ? "checkmark.seal.fill" : "sparkles")
-                .font(.system(size: compact ? 24 : 32))
-                .foregroundStyle(theme.hue.gradient)
-                .neonGlow(radius: 6)
-            Text(allDone ? "All done" : "Nothing here yet").font(.callout.weight(.semibold))
+        VStack(spacing: 8) {
+            Image(systemName: allDone ? "checkmark" : "sparkles")
+                .font(.system(size: compact ? 18 : 24, weight: .heavy))
+                .foregroundStyle(theme.m3.onTertiaryContainer)
+                .frame(width: compact ? 48 : 64, height: compact ? 48 : 64)
+                .background(ExpressiveShape(kind: .sunny).fill(theme.m3.tertiaryContainer))
+                .neonGlow(theme.m3.tertiary, radius: 6)
+            Text(allDone ? "All done" : "Nothing here yet").font(theme.type.title(14)).foregroundStyle(theme.m3.onSurface)
             if !compact {
                 Text(allDone ? "Enjoy the free time." : "Add your first one below.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(theme.type.body(11)).foregroundStyle(theme.m3.onSurfaceVariant)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -208,21 +219,33 @@ struct NoteContent: View {
     @Environment(\.widgetTheme) private var theme
 
     private var font: Font {
-        handwritten ? .custom("Noteworthy", size: fontSize + 3) : .system(size: fontSize, design: theme.font)
+        handwritten ? .custom("Noteworthy", size: fontSize + 3) : .system(size: fontSize, weight: .medium, design: theme.type.design)
     }
 
     var body: some View {
         HStack(spacing: 10) {
-            Capsule().fill(theme.hue.gradient).frame(width: 3.5).neonGlow(radius: 4)
+            // An expressive wavy margin, standing up.
+            GeometryReader { geo in
+                WavyLine(amplitude: 2.5, wavelength: 14)
+                    .stroke(theme.m3.primary, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
+                    .frame(width: geo.size.height, height: 8)
+                    .rotationEffect(.degrees(90))
+                    .frame(width: geo.size.width, height: geo.size.height)
+            }
+            .frame(width: 8)
+            .neonGlow(theme.m3.primary, radius: 4)
             ZStack(alignment: .topLeading) {
                 TextEditor(text: $text)
                     .font(font)
+                    .foregroundStyle(theme.m3.onSurface)
                     .scrollContentBackground(.hidden)
                     .scrollIndicators(.never)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .black.opacity(0.15), location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
                 if text.isEmpty {
                     Text(size == .small ? "Jot it down…" : "Jot down a thought, a number, a plan…")
                         .font(font)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(theme.m3.onSurfaceVariant.opacity(0.7))
                         .padding(.leading, 5)
                         .allowsHitTesting(false)
                 }
@@ -260,6 +283,7 @@ struct TodoWidget: View {
 }
 
 struct TodoContent: View {
+    @Environment(\.widgetTheme) private var theme
     let title: String
     let items: [TodoItem]
     var hideDone = false
@@ -272,26 +296,30 @@ struct TodoContent: View {
         let done = items.filter(\.done).count
         let visible = TodoList.ordered(items, hideDone: hideDone)
         VStack(alignment: .leading, spacing: 9) {
-            WidgetHeader(title: title, systemImage: "checkmark.circle.fill") {
+            M3Header(title: title, symbol: "checkmark") {
                 if !items.isEmpty { ProgressBadge(done: done, total: items.count) }
             }
             if visible.isEmpty {
                 ListDoneState(allDone: !items.isEmpty)
             } else {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(visible) { item in
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(Array(visible.enumerated()), id: \.element.id) { i, item in
                             ChecklistRow(title: item.title, checked: item.done,
+                                         first: i == 0, last: i == visible.count - 1,
                                          toggle: { toggle(item.id) }, delete: { delete(item.id) })
                         }
                         if done > 0 && !hideDone {
                             Button("Clear \(done) done", action: clearDone)
-                                .buttonStyle(.plain).font(.caption).foregroundStyle(.secondary)
+                                .buttonStyle(.plain).font(theme.type.label(11, .semibold))
+                                .foregroundStyle(theme.m3.primary).padding(.top, 6).padding(.leading, 4)
                         }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(.never)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .black.opacity(0.15), location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
             }
             AddRow(prompt: "Add a task", add: add)
         }
@@ -309,9 +337,9 @@ struct RemindersWidget: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
-            WidgetHeader(title: "Reminders", systemImage: "list.bullet.circle.fill") {
+            M3Header(title: "Reminders", symbol: "list.bullet") {
                 if service.hasReminders, !service.reminders.isEmpty {
-                    Text("\(service.reminders.count)").font(.headline).foregroundStyle(.secondary)
+                    M3Chip(text: "\(service.reminders.count)", tonal: true)
                 }
             }
             if !service.hasReminders {
@@ -341,6 +369,7 @@ struct RemindersWidget: View {
 }
 
 struct RemindersList: View {
+    @Environment(\.widgetTheme) private var theme
     let reminders: [ReminderRow]
     var completing: Set<String> = []
     var now = Date()
@@ -351,20 +380,25 @@ struct RemindersList: View {
             ListDoneState(allDone: true)
         } else {
             ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    ForEach(reminders) { reminder in
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(reminders.enumerated()), id: \.element.id) { i, reminder in
                         let due = DueText.describe(reminder.due, hasTime: reminder.hasTime, now: now)
                         ChecklistRow(title: reminder.title, detail: due.text,
-                                     detailColor: due.urgency == .overdue ? .red : due.urgency == .today ? .orange : .secondary,
+                                     detailColor: due.urgency == .overdue ? overdue : due.urgency == .today ? theme.m3.tertiary : nil,
                                      color: reminder.color, checked: completing.contains(reminder.id),
+                                     first: i == 0, last: i == reminders.count - 1,
                                      toggle: { complete(reminder.id) })
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.never)
+            .mask(LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .black.opacity(0.15), location: 1)],
+                                 startPoint: .top, endPoint: .bottom))
         }
     }
+
+    private var overdue: Color { theme.m3.isDark ? Color(red: 1, green: 0.55, blue: 0.5) : Color(red: 0.73, green: 0.1, blue: 0.1) }
 }
 
 struct AccessPrompt: View {
@@ -374,10 +408,10 @@ struct AccessPrompt: View {
     let request: () -> Void
     var body: some View {
         if denied {
-            WidgetEmptyState(symbol: "lock", title: "Access is off in System Settings.",
-                             actionTitle: "Open Settings") { EventService.openPrivacySettings(settingsPane) }
+            M3EmptyState(symbol: "lock.fill", title: "Access is off in System Settings.",
+                         actionTitle: "Open Settings", action: { EventService.openPrivacySettings(settingsPane) })
         } else {
-            WidgetEmptyState(symbol: "checklist", title: text, actionTitle: "Allow Access…", action: request)
+            M3EmptyState(symbol: "checklist", title: text, actionTitle: "Allow Access…", action: request)
         }
     }
 }

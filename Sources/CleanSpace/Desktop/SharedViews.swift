@@ -16,26 +16,14 @@ struct GlassPanel<Content: View>: View {
     }
 }
 
+/// The widget title row, in the Material kit's look (see `M3Header`).
 struct WidgetHeader<Accessory: View>: View {
     let title: String
     let systemImage: String
     @ViewBuilder var accessory: Accessory
 
-    @Environment(\.widgetTheme) private var theme
-
     var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: systemImage)
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(theme.ink)
-                .neonGlow(radius: 4)
-            Text(title)
-                .font(Typo.header)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-            Spacer(minLength: 4)
-            accessory
-        }
+        M3Header(title: title, symbol: systemImage) { accessory }
     }
 }
 
@@ -52,26 +40,8 @@ struct WidgetEmptyState: View {
     let title: String
     var actionTitle: String? = nil
     var action: (() -> Void)? = nil
-    @Environment(\.widgetTheme) private var theme
 
     var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: symbol)
-                .font(.system(size: 24, weight: .regular))
-                .foregroundStyle(theme.ink.opacity(0.85))
-                .neonGlow(radius: 5)
-            Text(title)
-                .font(Typo.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
-                .minimumScaleFactor(0.8)
-            if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        M3EmptyState(symbol: symbol, title: title, actionTitle: actionTitle, action: action)
     }
 }
