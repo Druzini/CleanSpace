@@ -374,6 +374,7 @@ struct SystemContent: View {
 
     private var isWide: Bool { size.w >= 4 }
     private var isTall: Bool { size.h >= 4 }
+    private var m3: MaterialScheme { theme.m3 }
 
     var body: some View {
         Group {
@@ -387,80 +388,95 @@ struct SystemContent: View {
         .help("Open Activity Monitor")
     }
 
+    // MARK: Colors
+
+    /// Red for trouble only; otherwise each reading keeps its own tonal family.
+    private var alert: Color { m3.isDark ? Color(red: 1, green: 0.55, blue: 0.5) : Color(red: 0.73, green: 0.1, blue: 0.1) }
+
+    private func tint(_ id: String) -> Color {
+        switch id {
+        case "CPU": m3.primary
+        case "Memory": snapshot.pressure == .normal ? m3.tertiary : alert
+        case "Disk": m3.secondary
+        default:
+            if let b = snapshot.battery, !b.charging, !b.onPower, b.percent <= 20 { alert } else { m3.primary }
+        }
+    }
+
     // MARK: Pieces
 
     private struct Reading: Identifiable {
         let id: String
         let value: Double
         let text: String
-        let tint: Color
+        let symbol: String
     }
 
     /// The ring readings the toggles allow, in a fixed order; network has no ring.
     private var readings: [Reading] {
         var list: [Reading] = []
-        if shows.cpu { list.append(.init(id: "CPU", value: snapshot.cpu, text: SystemFormat.percent(snapshot.cpu), tint: .blue)) }
+        if shows.cpu { list.append(.init(id: "CPU", value: snapshot.cpu, text: SystemFormat.percent(snapshot.cpu), symbol: "cpu")) }
         if shows.memory {
             list.append(.init(id: "Memory", value: snapshot.memoryFraction, text: SystemFormat.percent(snapshot.memoryFraction),
-                              tint: snapshot.pressure.color))
+                              symbol: "memorychip"))
         }
-        if shows.disk { list.append(.init(id: "Disk", value: snapshot.diskFraction, text: SystemFormat.percent(snapshot.diskFraction), tint: .orange)) }
+        if shows.disk { list.append(.init(id: "Disk", value: snapshot.diskFraction, text: SystemFormat.percent(snapshot.diskFraction), symbol: "internaldrive")) }
         if shows.battery, let b = snapshot.battery {
-            list.append(.init(id: "Battery", value: Double(b.percent) / 100, text: "\(b.percent)%", tint: batteryTint(b)))
+            list.append(.init(id: "Battery", value: Double(b.percent) / 100, text: "\(b.percent)%",
+                              symbol: b.charging ? "bolt.fill" : "battery.75"))
         }
         return list
     }
 
-    private func batteryTint(_ b: BatteryState) -> Color {
-        b.charging || b.onPower ? .green : b.percent <= 20 ? .red : .green
-    }
-
-    /// Small: up to four rings in a 2×2 grid.
+    /// Small: up to four wavy rings, each on its own tile of a connected grid.
     private var rings: some View {
         let items = Array(readings.prefix(4))
-        return VStack(spacing: 0) {
+        return Group {
             if items.isEmpty, shows.network {
                 networkBlock(graph: true)
             } else {
-                // Rows of two, centered, so three rings don't lean left.
-                VStack(spacing: 8) {
+                Grid(horizontalSpacing: 4, verticalSpacing: 4) {
                     ForEach(Array(stride(from: 0, to: items.count, by: 2)), id: \.self) { start in
-                        HStack(spacing: 14) {
-                            ForEach(items[start..<min(start + 2, items.count)]) { ring($0) }
+                        GridRow {
+                            ForEach(Array(items[start..<min(start + 2, items.count)].enumerated()), id: \.element.id) { offset, r in
+                                ring(r)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                                    .background(UnevenRoundedRectangle(cornerRadii: .grid(start + offset, count: items.count), style: .continuous)
+                                        .fill(m3.surfaceContainerHighest))
+                                    .gridCellColumns(items.count % 2 == 1 && start + offset == items.count - 1 ? 2 : 1)
+                            }
                         }
                     }
                 }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
 
     private func ring(_ r: Reading) -> some View {
-        VStack(spacing: 3) {
+        VStack(spacing: 2) {
             ZStack {
-                Circle().stroke(r.tint.opacity(0.18), lineWidth: 5)
-                Circle().trim(from: 0, to: min(max(r.value, 0.001), 1))
-                    .stroke(r.tint, style: StrokeStyle(lineWidth: 5, lineCap: .round))
-                    .rotationEffect(.degrees(-90))
+                M3WavyRing(progress: r.value, lineWidth: 6, color: tint(r.id), wavy: false, track: m3.surfaceContainer)
                     .animation(.easeOut(duration: 0.6), value: r.value)
-                    .neonGlow(r.tint, radius: 4)
-                Text(r.text).font(theme.hero(11, weight: .semibold))
-                    .minimumScaleFactor(0.7).lineLimit(1)
+                Text(r.text).font(theme.type.label(11, .bold)).foregroundStyle(m3.onSurface)
+                    .minimumScaleFactor(0.7).lineLimit(1).padding(.horizontal, 6)
             }
-            .frame(width: 44, height: 44)
-            Text(r.id).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary).textCase(.uppercase)
+            .frame(width: 46, height: 46)
+            Text(r.id).font(theme.type.label(9, .bold)).foregroundStyle(m3.onSurfaceVariant).textCase(.uppercase)
+                .lineLimit(1).minimumScaleFactor(0.8)
         }
     }
 
-    /// Medium: CPU with its graph on the left, the other readings as bars on the right.
+    /// Medium: CPU with its graph on a tile at the left, the other readings as connected rows.
     private var medium: some View {
-        HStack(alignment: .top, spacing: 16) {
+        HStack(alignment: .top, spacing: 8) {
             if shows.cpu {
-                cpuBlock(graphHeight: nil).frame(maxWidth: .infinity)
+                cpuBlock(graphHeight: nil).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            VStack(alignment: .leading, spacing: 7) {
-                bars(compact: true)
-                if shows.network { Spacer(minLength: 0); networkLine }
+            VStack(alignment: .leading, spacing: 6) {
+                barRows(compact: true)
+                Spacer(minLength: 0)
+                // Three rows fill the height; the network line only comes with fewer.
+                if shows.network && barItems.count < 3 { networkLine.padding(.leading, 4) }
                 warnings
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -469,52 +485,84 @@ struct SystemContent: View {
 
     /// Tall and large: everything, then the busiest apps as far as room allows.
     private var full: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            WidgetHeader(title: "System", systemImage: "gauge.with.dots.needle.33percent") {
-                Image(systemName: "arrow.up.forward.app").font(.caption).foregroundStyle(.tertiary)
+        VStack(alignment: .leading, spacing: 8) {
+            M3Header(title: "System", symbol: "gauge.with.dots.needle.33percent") {
+                // Wide: the network rides in the header, leaving the room below to the apps.
+                if isWide && shows.network { networkLine }
+                else {
+                    Image(systemName: "arrow.up.forward").font(.system(size: 11, weight: .bold))
+                        .foregroundStyle(m3.onSurfaceVariant)
+                }
             }
-            if shows.cpu { cpuBlock(graphHeight: isWide ? 46 : 34) }
-            if isWide {
-                Grid(horizontalSpacing: 16, verticalSpacing: 8) {
-                    let list = barItems
-                    ForEach(Array(stride(from: 0, to: list.count, by: 2)), id: \.self) { start in
-                        GridRow {
-                            ForEach(list[start..<min(start + 2, list.count)], id: \.title) { bar($0) }
+            if shows.cpu { cpuBlock(graphHeight: isWide ? 34 : 24) }
+            if isWide { barTiles } else { barRows(compact: true) }
+            warnings
+            // What's left goes to the network and the busiest apps, as much as fits.
+            let network = shows.network && !isWide
+            ViewThatFits(in: .vertical) {
+                if shows.apps {
+                    ForEach((1...max(1, snapshot.topApps.count)).reversed(), id: \.self) { limit in
+                        VStack(alignment: .leading, spacing: 8) {
+                            if network { networkBlock(graph: false) }
+                            appList(limit: limit)
                         }
                     }
                 }
-            } else {
-                bars(compact: false)
+                if network { networkBlock(graph: false) }
+                EmptyView()
             }
-            if shows.network { networkBlock(graph: isWide) }
-            warnings
-            if shows.apps {
-                topApps.frame(maxHeight: .infinity, alignment: .top)
-            } else {
-                Spacer(minLength: 0)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .layoutPriority(-1)  // gets what the rest leaves, not an even share
+        }
+    }
+
+    /// Wide sizes: memory, disk and battery side by side as tiles of one strip.
+    private var barTiles: some View {
+        let items = barItems
+        return HStack(spacing: 3) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(item.title).font(theme.type.label(12, .semibold)).foregroundStyle(m3.onSurface).lineLimit(1)
+                        Spacer(minLength: 2)
+                        Text(item.short ?? item.detail).font(theme.type.label(12, .bold)).monospacedDigit()
+                            .foregroundStyle(tint(item.id))
+                    }
+                    M3WavyBar(progress: item.value, height: 6, wavy: false, color: tint(item.id), track: m3.surfaceContainer)
+                    Text(item.detail).font(theme.type.body(10, .medium)).foregroundStyle(m3.onSurfaceVariant).lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .padding(.horizontal, 10).padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(UnevenRoundedRectangle(cornerRadii: .connected(first: i == 0, last: i == items.count - 1).sideways,
+                                                   style: .continuous).fill(m3.surfaceContainerHighest))
             }
         }
     }
 
     private func cpuBlock(graphHeight: CGFloat?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("CPU").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("CPU").font(theme.type.label(12, .bold)).foregroundStyle(m3.onPrimaryContainer)
                 Spacer(minLength: 0)
-                Text(SystemFormat.percent(snapshot.cpu)).font(theme.hero(graphHeight == nil ? 30 : 24, weight: .regular))
-                    .neonGlow(.blue, radius: 4)
+                Text(SystemFormat.percent(snapshot.cpu))
+                    .font(theme.type.display(graphHeight == nil ? 34 : 26, .bold))
+                    .foregroundStyle(m3.onPrimaryContainer)
+                    .contentTransition(.numericText())
             }
-            Sparkline(values: snapshot.cpuHistory, maxValue: 1, tint: .blue)
+            Sparkline(values: snapshot.cpuHistory, maxValue: 1, tint: m3.primary)
                 .frame(height: graphHeight)
                 .frame(maxHeight: graphHeight == nil ? .infinity : nil)
         }
+        .padding(12)
+        .background(RoundedRectangle(cornerRadius: 20, style: .continuous).fill(m3.primaryContainer))
     }
 
     private struct BarItem {
+        let id: String
         let title: String
         let value: Double
         let detail: String
-        let tint: Color
         /// What's shown when the full detail doesn't fit.
         var short: String? = nil
     }
@@ -522,108 +570,108 @@ struct SystemContent: View {
     private var barItems: [BarItem] {
         var list: [BarItem] = []
         if shows.memory {
-            list.append(.init(title: "Memory", value: snapshot.memoryFraction,
+            list.append(.init(id: "Memory", title: "Memory", value: snapshot.memoryFraction,
                               detail: SystemFormat.memory(used: snapshot.memoryUsed, total: snapshot.memoryTotal),
-                              tint: snapshot.pressure.color))
+                              short: SystemFormat.percent(snapshot.memoryFraction)))
         }
         if shows.disk {
-            list.append(.init(title: "Disk", value: snapshot.diskFraction,
-                              detail: "\(SystemFormat.bytes(snapshot.diskFree)) free", tint: .orange))
+            list.append(.init(id: "Disk", title: "Disk", value: snapshot.diskFraction,
+                              detail: "\(SystemFormat.bytes(snapshot.diskFree)) free", short: SystemFormat.percent(snapshot.diskFraction)))
         }
         if shows.battery, let b = snapshot.battery {
-            list.append(.init(title: b.charging ? "Battery ⚡︎" : "Battery", value: Double(b.percent) / 100,
-                              detail: "\(b.percent)% · \(b.line)", tint: batteryTint(b), short: "\(b.percent)%"))
+            list.append(.init(id: "Battery", title: b.charging ? "Battery ⚡︎" : "Battery", value: Double(b.percent) / 100,
+                              detail: "\(b.percent)% · \(b.line)", short: "\(b.percent)%"))
         }
         return list
     }
 
-    private func bars(compact: Bool) -> some View {
-        VStack(alignment: .leading, spacing: compact ? 7 : 9) {
-            ForEach(barItems, id: \.title) { bar($0) }
+    private func barRows(compact: Bool) -> some View {
+        let items = barItems
+        return VStack(alignment: .leading, spacing: 2) {
+            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                bar(item, compact: compact).m3Row(first: i == 0, last: i == items.count - 1)
+            }
         }
     }
 
-    private func bar(_ item: BarItem) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
+    private func bar(_ item: BarItem, compact: Bool) -> some View {
+        VStack(alignment: .leading, spacing: compact ? 4 : 6) {
             HStack(spacing: 4) {
-                Text(item.title).font(.caption.weight(.semibold))
+                Text(item.title).font(theme.type.label(12, .semibold)).foregroundStyle(m3.onSurface)
                 Spacer(minLength: 4)
                 ViewThatFits(in: .horizontal) {
                     Text(item.detail)
                     if let short = item.short { Text(short) }
                 }
-                .font(.caption2).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                .font(theme.type.body(11, .medium)).monospacedDigit().foregroundStyle(m3.onSurfaceVariant).lineLimit(1)
             }
-            Capsule().fill(item.tint.opacity(0.18)).frame(height: 5)
-                .overlay(alignment: .leading) {
-                    GeometryReader { geo in
-                        Capsule().fill(item.tint).frame(width: max(5, geo.size.width * min(max(item.value, 0), 1)))
-                            .animation(.easeOut(duration: 0.6), value: item.value)
-                    }
-                }
+            M3WavyBar(progress: item.value, height: compact ? 6 : 8, wavy: false, color: tint(item.id), track: m3.surfaceContainer)
+                .animation(.easeOut(duration: 0.6), value: item.value)
         }
     }
 
     private var networkLine: some View {
         HStack(spacing: 8) {
-            Label(SystemFormat.rate(snapshot.netIn), systemImage: "arrow.down").foregroundStyle(.secondary)
-            Label(SystemFormat.rate(snapshot.netOut), systemImage: "arrow.up").foregroundStyle(.secondary)
+            Label(SystemFormat.rate(snapshot.netIn), systemImage: "arrow.down")
+            Label(SystemFormat.rate(snapshot.netOut), systemImage: "arrow.up")
         }
-        .font(.caption2).monospacedDigit().labelStyle(TightLabel()).lineLimit(1)
+        .foregroundStyle(m3.onSurfaceVariant)
+        .font(theme.type.body(11, .medium)).monospacedDigit().labelStyle(TightLabel()).lineLimit(1)
+        .minimumScaleFactor(0.8)
     }
 
     private func networkBlock(graph: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 6) {
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    Text("Network").font(.caption.weight(.semibold))
+                    Text("Network").font(theme.type.label(12, .semibold)).foregroundStyle(m3.onSurface)
                     Spacer(minLength: 4)
                     networkLine
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Network").font(.caption.weight(.semibold))
+                    Text("Network").font(theme.type.label(12, .semibold)).foregroundStyle(m3.onSurface)
                     networkLine
                 }
             }
             if graph {
-                Sparkline(values: snapshot.netHistory, maxValue: nil, tint: .teal).frame(height: 24)
+                Sparkline(values: snapshot.netHistory, maxValue: nil, tint: m3.tertiary).frame(height: 24)
             }
         }
+        .m3Row(first: true, last: true)
     }
 
     @ViewBuilder private var warnings: some View {
         if snapshot.hot {
-            Label("Your Mac is hot and may slow down", systemImage: "thermometer.high")
-                .font(.caption2).foregroundStyle(.orange).lineLimit(1)
+            M3Chip(text: "Your Mac is hot and may slow down", symbol: "thermometer.high", tonal: true)
         }
         if let pressure = snapshot.pressure.label, shows.memory {
-            Label(pressure, systemImage: "memorychip")
-                .font(.caption2).foregroundStyle(snapshot.pressure.color).lineLimit(1)
+            M3Chip(text: pressure, symbol: "memorychip", tonal: true)
         }
     }
 
-    /// The busiest apps, as many as fit the room left.
-    @ViewBuilder private var topApps: some View {
+    /// The busiest apps, up to `limit`.
+    @ViewBuilder private func appList(limit: Int) -> some View {
         if snapshot.topApps.isEmpty {
-            Label("Nothing busy right now", systemImage: "leaf")
-                .font(.caption).foregroundStyle(.secondary)
+            Label("Nothing busy right now", systemImage: "leaf.fill")
+                .font(theme.type.label(12, .medium)).foregroundStyle(m3.onSurfaceVariant).padding(.leading, 4)
         } else {
-            ViewThatFits(in: .vertical) {
-                ForEach((1...snapshot.topApps.count).reversed(), id: \.self) { count in
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Busiest apps").font(.caption2.weight(.bold)).foregroundStyle(.secondary).textCase(.uppercase)
-                        ForEach(snapshot.topApps.prefix(count)) { app in
-                            HStack(spacing: 6) {
-                                Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
-                                    .resizable().frame(width: 16, height: 16)
-                                Text(app.name).font(.caption).lineLimit(1)
-                                Spacer(minLength: 4)
-                                Text(SystemFormat.share(app.cpu)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                            }
-                        }
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Busiest apps").font(theme.type.label(11, .bold)).foregroundStyle(m3.primary)
+                    .padding(.leading, 4).padding(.bottom, 4)
+                let apps = Array(snapshot.topApps.prefix(limit))
+                ForEach(Array(apps.enumerated()), id: \.element.id) { i, app in
+                    HStack(spacing: 8) {
+                        Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
+                            .resizable().frame(width: 18, height: 18)
+                        Text(app.name).font(theme.type.label(12, .medium)).foregroundStyle(m3.onSurface).lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text(SystemFormat.share(app.cpu)).font(theme.type.label(11, .bold)).monospacedDigit()
+                            .foregroundStyle(m3.onSecondaryContainer)
+                            .padding(.horizontal, 7).padding(.vertical, 1)
+                            .background(Capsule().fill(m3.secondaryContainer))
                     }
+                    .m3Row(first: i == 0, last: i == apps.count - 1)
                 }
-                EmptyView()
             }
         }
     }
@@ -661,11 +709,10 @@ struct Sparkline: View {
                     }
                     .fill(LinearGradient(colors: [tint.opacity(0.35), tint.opacity(0.03)], startPoint: .top, endPoint: .bottom))
                     Path { p in p.addLines(points) }
-                        .stroke(tint, style: StrokeStyle(lineWidth: 1.5, lineJoin: .round))
+                        .stroke(tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round, lineJoin: .round))
                 }
             }
         }
-        .background(alignment: .bottom) { Rectangle().fill(.secondary.opacity(0.2)).frame(height: 0.5) }
     }
 }
 

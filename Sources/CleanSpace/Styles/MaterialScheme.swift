@@ -7,7 +7,7 @@ import AppKit
 struct MaterialScheme: Hashable {
     var isDark: Bool
     var primary, onPrimary, primaryContainer, onPrimaryContainer: Color
-    var secondaryContainer, onSecondaryContainer: Color
+    var secondary, secondaryContainer, onSecondaryContainer: Color
     var tertiary, tertiaryContainer, onTertiaryContainer: Color
     var surface, surfaceContainer, surfaceContainerHigh, surfaceContainerHighest: Color
     var onSurface, onSurfaceVariant, outlineVariant: Color
@@ -48,6 +48,7 @@ struct MaterialScheme: Hashable {
         onPrimary = t(h, 0.6, 100, 18)
         primaryContainer = t(h, 0.75, 88, 30)
         onPrimaryContainer = t(h, 0.7, 12, 90)
+        secondary = t(h - 40, 0.4, 50, 74)
         secondaryContainer = t(h, 0.28, 89, 28)
         onSecondaryContainer = t(h, 0.3, 14, 88)
         tertiary = t(h + 60, 0.5, 42, 80)

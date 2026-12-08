@@ -105,6 +105,11 @@ extension RectangleCornerRadii {
                              bottomTrailing: last ? big : small, topTrailing: first ? big : small)
     }
 
+    /// The same corners turned for a row of tiles: big on the strip's left and right ends.
+    var sideways: RectangleCornerRadii {
+        RectangleCornerRadii(topLeading: topLeading, bottomLeading: topTrailing, bottomTrailing: bottomTrailing, topTrailing: bottomLeading)
+    }
+
     /// The same for a two-column grid of `count` tiles.
     static func grid(_ i: Int, count: Int, big: CGFloat = 20, small: CGFloat = 6) -> RectangleCornerRadii {
         let left = i % 2 == 0, top = i < 2
@@ -300,12 +305,13 @@ struct M3WavyRing: View {
     var lineWidth: CGFloat = 8
     var color: Color?
     var wavy = true
+    var track: Color?
     @Environment(\.widgetTheme) private var theme
 
     var body: some View {
         ZStack {
             Circle().inset(by: lineWidth / 2)
-                .stroke(theme.m3.surfaceContainerHighest, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .stroke(track ?? theme.m3.surfaceContainerHighest, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
             WavyArc(progress: max(0.001, min(1, progress)), amplitude: wavy ? lineWidth * 0.35 : 0, inset: lineWidth / 2 + (wavy ? lineWidth * 0.35 : 0))
                 .stroke(color ?? theme.m3.primary, style: StrokeStyle(lineWidth: lineWidth * 0.75, lineCap: .round, lineJoin: .round))
                 .neonGlow(color ?? theme.m3.primary, radius: 6)
@@ -346,19 +352,21 @@ struct M3WavyBar: View {
     var progress: Double
     var height: CGFloat = 10
     var wavy = true
+    var color: Color?
+    var track: Color?
     @Environment(\.widgetTheme) private var theme
 
     var body: some View {
         GeometryReader { geo in
             let w = geo.size.width, split = w * max(0, min(1, progress))
             ZStack(alignment: .leading) {
-                Capsule().fill(theme.m3.surfaceContainerHighest)
+                Capsule().fill(track ?? theme.m3.surfaceContainerHighest)
                     .frame(width: max(0, w - split - 4), height: 4)
                     .offset(x: split + 4)
                 WavyLine(amplitude: wavy ? height * 0.28 : 0)
-                    .stroke(theme.m3.primary, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .stroke(color ?? theme.m3.primary, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                     .frame(width: max(4, split), height: height)
-                    .neonGlow(theme.m3.primary, radius: 4)
+                    .neonGlow(color ?? theme.m3.primary, radius: 4)
             }
             .frame(height: height)
         }
