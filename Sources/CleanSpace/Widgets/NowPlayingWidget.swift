@@ -465,10 +465,10 @@ struct NowPlayingWidget: View {
                                   playPause: player.playPause, next: player.next, previous: player.previous,
                                   seek: player.seek, reveal: player.reveal)
             } else if let app = player.needsPermission {
-                WidgetEmptyState(symbol: "lock", title: "Allow CleanSpace to control \(app)",
-                                 actionTitle: "Open Settings") {
+                M3EmptyState(symbol: "lock.fill", title: "Allow CleanSpace to control \(app)",
+                             actionTitle: "Open Settings", action: {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
-                }
+                }, compact: widget.size == .small)
             } else {
                 NowPlayingIdle(size: widget.size)
             }
@@ -485,24 +485,26 @@ struct NowPlayingIdle: View {
     @Environment(\.widgetTheme) private var theme
 
     var body: some View {
-        VStack(spacing: 8) {
+        let big = size.h >= 4
+        VStack(spacing: 10) {
             ZStack {
-                Circle().fill(LinearGradient(colors: [theme.hue, theme.hue.mixed(with: .purple, by: 0.5)],
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-                Circle().strokeBorder(.white.opacity(0.18), lineWidth: 6).padding(8)
-                Image(systemName: "music.note").font(.system(size: 20, weight: .bold)).foregroundStyle(.white)
+                ExpressiveShape(kind: .cookie9).fill(theme.m3.primaryContainer)
+                ExpressiveShape(kind: .cookie9).stroke(theme.m3.onPrimaryContainer.opacity(0.12), lineWidth: 5).padding(10)
+                Image(systemName: "music.note").font(.system(size: big ? 30 : 20, weight: .bold))
+                    .foregroundStyle(theme.m3.onPrimaryContainer)
             }
-            .frame(width: size.h >= 4 ? 84 : 52, height: size.h >= 4 ? 84 : 52)
-            .neonGlow(radius: 8)
-            Text("Nothing playing").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            if size.h >= 4 {
+            .frame(width: big ? 96 : 58, height: big ? 96 : 58)
+            .neonGlow(theme.m3.primary, radius: 8)
+            Text("Nothing playing").font(theme.type.title(14)).foregroundStyle(theme.m3.onSurface)
+            if big {
                 Text("Plays from Spotify and Music, or Spotify, YouTube and SoundCloud in your browser.")
-                    .font(.caption2).foregroundStyle(.tertiary).multilineTextAlignment(.center)
-                    .frame(maxWidth: 220)
+                    .font(theme.type.body(11)).foregroundStyle(theme.m3.onSurfaceVariant).multilineTextAlignment(.center)
+                    .frame(maxWidth: 230)
             }
             if size != .small, let player = Self.installedPlayer {
-                Button("Open \(player.name)") { NSWorkspace.shared.openApplication(at: player.url, configuration: .init()) }
-                    .buttonStyle(.bordered).controlSize(.small)
+                M3Button(title: "Open \(player.name)", symbol: "play.fill", filled: true) {
+                    NSWorkspace.shared.openApplication(at: player.url, configuration: .init())
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -532,6 +534,9 @@ struct NowPlayingContent: View {
     private var isSmall: Bool { size.w < 4 && size.h < 4 }
     private var isLarge: Bool { size.h >= 4 }
     private var tint: Color { color ?? track.source.color }
+    /// Material colors from the cover, like Android's media player.
+    private var art: MaterialScheme { MaterialScheme(seed: tint, dark: true) }
+    private var playing: Bool { track.isPlaying != false }
 
     var body: some View {
         Group {
@@ -617,7 +622,7 @@ struct NowPlayingContent: View {
             }
         }
         .frame(width: side, height: side)
-        .clipShape(RoundedRectangle(cornerRadius: (side ?? 100) * 0.14, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: (side ?? 100) * 0.24, style: .continuous))
         .shadow(color: .black.opacity(0.35), radius: 8, y: 4)
         .contentShape(Rectangle())
         .onTapGesture(perform: reveal)
@@ -626,20 +631,25 @@ struct NowPlayingContent: View {
 
     private var sourceBadge: some View {
         HStack(spacing: 5) {
-            if track.isPlaying != false { Equalizer(color: .white).frame(width: 12, height: 10) }
-            Text(track.source.label).font(.system(size: 10, weight: .semibold)).lineLimit(1)
+            if track.isPlaying != false { Equalizer(color: art.onPrimaryContainer).frame(width: 12, height: 10) }
+            Text(track.source.label).font(theme.type.label(11, .bold)).lineLimit(1)
         }
-        .foregroundStyle(.white.opacity(0.85))
+        .foregroundStyle(art.onPrimaryContainer)
+        .padding(.horizontal, 9).padding(.vertical, 4)
+        .background(Capsule().fill(art.primaryContainer.opacity(0.85)))
+        .fixedSize()
     }
 
     private func titles(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(track.title.isEmpty ? "Paused" : track.title).font(compact ? .callout.weight(.bold) : .headline).lineLimit(compact ? 1 : 2)
+            Text(track.title.isEmpty ? "Paused" : track.title)
+                .font(theme.type.display(compact ? 15 : 19, .bold)).foregroundStyle(.white)
+                .lineLimit(compact ? 1 : 2)
                 .neonGlow(.white, radius: 3)
             if track.title.isEmpty {
-                Text("Press play to carry on").font(compact ? .caption : .subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text("Press play to carry on").font(theme.type.body(compact ? 11 : 13, .medium)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
             } else if !track.artist.isEmpty {
-                Text(track.artist).font(compact ? .caption : .subheadline).foregroundStyle(.secondary).lineLimit(1)
+                Text(track.artist).font(theme.type.body(compact ? 11 : 13, .medium)).foregroundStyle(.white.opacity(0.75)).lineLimit(1)
             }
         }
     }
@@ -647,9 +657,9 @@ struct NowPlayingContent: View {
     @ViewBuilder private var progressLine: some View {
         if track.duration > 0 {
             TimelineView(.periodic(from: .now, by: 1)) { context in
-                ProgressBar(value: track.position(at: context.date) / track.duration, tint: .white)
+                ProgressBar(value: track.position(at: context.date) / track.duration, tint: art.primary, wavy: playing)
             }
-            .frame(height: 4)
+            .frame(height: 8)
         } else {
             Spacer(minLength: 0)
         }
@@ -660,41 +670,53 @@ struct NowPlayingContent: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let at = track.position(at: context.date)
                 VStack(spacing: 3) {
-                    ProgressBar(value: at / track.duration, tint: .white, onSeek: { seek($0 * track.duration) })
-                        .frame(height: 5)
+                    ProgressBar(value: at / track.duration, tint: art.primary, wavy: playing, onSeek: { seek($0 * track.duration) })
+                        .frame(height: 10)
                     HStack {
                         Text(Self.time(at))
                         Spacer()
                         Text("-" + Self.time(track.duration - at))
                     }
-                    .font(.system(size: 9, weight: .medium)).monospacedDigit().foregroundStyle(.secondary)
+                    .font(theme.type.label(10, .semibold)).monospacedDigit().foregroundStyle(.white.opacity(0.7))
                 }
             }
         }
     }
 
     private func controls(big: Bool) -> some View {
-        HStack(spacing: big ? 26 : 18) {
+        HStack(spacing: big ? 14 : 10) {
             Spacer(minLength: 0)
-            Button(action: previous) { Image(systemName: "backward.fill") }
-            playButton(big ? 44 : 34)
-            Button(action: next) { Image(systemName: "forward.fill") }
+            skipButton("backward.fill", big ? 40 : 32, action: previous)
+            playButton(big ? 56 : 42)
+            skipButton("forward.fill", big ? 40 : 32, action: next)
             Spacer(minLength: 0)
         }
-        .font(.system(size: big ? 18 : 14))
-        .buttonStyle(.plain)
-        .foregroundStyle(.white)
     }
 
+    private func skipButton(_ symbol: String, _ side: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: side * 0.36, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: side, height: side)
+                .background(Circle().fill(.white.opacity(0.16)))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Material's morphing play button: a rounded square while playing, a circle when paused.
     private func playButton(_ side: CGFloat) -> some View {
         Button(action: playPause) {
             Image(systemName: track.isPlaying == true ? "pause.fill" : track.isPlaying == false ? "play.fill" : "playpause.fill")
-                .font(.system(size: side * 0.4, weight: .bold))
-                .foregroundStyle(tint.mixed(with: .black, by: 0.55))
-                .frame(width: side, height: side)
-                .background(.white, in: Circle())
+                .font(.system(size: side * 0.38, weight: .bold))
+                .foregroundStyle(art.onPrimaryContainer)
+                .frame(width: side * (playing ? 1.3 : 1), height: side)
+                .background(RoundedRectangle(cornerRadius: playing ? side * 0.32 : side / 2, style: .continuous)
+                    .fill(art.primaryContainer))
                 .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
-                .neonGlow(.white, radius: 6)
+                .neonGlow(art.primary, radius: 6)
+                .animation(.spring(duration: 0.35, bounce: 0.3), value: playing)
         }
         .buttonStyle(.plain)
     }
@@ -705,20 +727,18 @@ struct NowPlayingContent: View {
     }
 }
 
-/// A thin rounded bar; click it to jump.
+/// Material's wavy progress while playing, flat when paused; click it to jump.
 struct ProgressBar: View {
     let value: Double
     var tint: Color = .white
+    var wavy = false
     var onSeek: ((Double) -> Void)? = nil
 
     var body: some View {
         GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Capsule().fill(tint.opacity(0.25))
-                Capsule().fill(tint).frame(width: max(4, geo.size.width * min(max(value, 0), 1)))
-            }
-            .contentShape(Rectangle())
-            .onTapGesture { location in onSeek?(min(max(location.x / max(geo.size.width, 1), 0), 1)) }
+            M3WavyBar(progress: value, height: geo.size.height, wavy: wavy, color: tint, track: .white.opacity(0.25))
+                .contentShape(Rectangle())
+                .onTapGesture { location in onSeek?(min(max(location.x / max(geo.size.width, 1), 0), 1)) }
         }
     }
 }
