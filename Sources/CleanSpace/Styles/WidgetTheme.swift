@@ -23,6 +23,8 @@ extension WidgetKind {
         case .nowPlaying: Color(hex: "#FF2D55")!
         case .games: Color(hex: "#BF5AF2")!
         case .mail: Color(hex: "#EA4335")!
+        case .tasks: Color(hex: "#3949AB")!
+        case .drive: Color(hex: "#188038")!
         }
     }
 }

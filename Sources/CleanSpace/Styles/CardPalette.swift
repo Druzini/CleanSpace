@@ -43,6 +43,8 @@ struct CardPalette {
     static let work = CardPalette(isDark: false, band: { kind in
         let hex = switch kind {
         case .mail: "#D93025"
+        case .tasks: "#3949AB"
+        case .drive: "#188038"
         case .calendar: "#1A73E8"
         case .todo: "#3949AB"
         case .reminders: "#5E35B1"
@@ -66,10 +68,10 @@ struct CardPalette {
         case .notes: "#E9D9A8"
         case .clock, .pomodoro: "#D9CBB5"
         case .weather, .system: "#E7DFD2"
-        case .todo, .reminders: "#A9B5A0"
+        case .todo, .reminders, .tasks: "#A9B5A0"
         case .calendar, .mail: "#BDB6AA"
         case .nowPlaying, .games: "#C9A98A"
-        case .workspaces, .recents, .inbox: "#9FA9B5"
+        case .workspaces, .recents, .inbox, .drive: "#9FA9B5"
         }
         return Color(hex: hex)!
     }, body: { _ in Color(hex: "#FBFAF7")! })

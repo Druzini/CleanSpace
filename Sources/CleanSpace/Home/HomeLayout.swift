@@ -35,6 +35,7 @@ struct CellRect: Hashable {
 enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case clock, weather, calendar, reminders, system, notes, todo, workspaces, recents, inbox
     case pomodoro, nowPlaying, games, mail
+    case tasks, drive
 
     var id: String { rawValue }
 
@@ -54,6 +55,8 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .nowPlaying: "Now Playing"
         case .games: "Games"
         case .mail: "Gmail"
+        case .tasks: "Google Tasks"
+        case .drive: "Drive"
         }
     }
 
@@ -73,6 +76,8 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .nowPlaying: "music.note"
         case .games: "gamecontroller"
         case .mail: "envelope"
+        case .tasks: "checkmark.circle"
+        case .drive: "externaldrive"
         }
     }
 
@@ -91,7 +96,9 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .pomodoro: "Pomodoro timer with daily session count."
         case .nowPlaying: "What's playing in Spotify or Music, with controls."
         case .games: "All your games and game launchers."
-        case .mail: "Unread Gmail from Apple Mail, or from Gmail open in your browser."
+        case .mail: "Unread Gmail from your Google account, Apple Mail, or Gmail open in your browser."
+        case .tasks: "Your Google Tasks. Check them off and add new ones."
+        case .drive: "Recent files and storage from Google Drive."
         }
     }
 
@@ -112,6 +119,8 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .nowPlaying: [.small, .medium, .large]
         case .games: [.wide, .medium, .large, .tall]
         case .mail: [.medium, .small, .large, .tall]
+        case .tasks: [.tall, .medium, .large, .small]
+        case .drive: [.tall, .medium, .large, .small]
         }
     }
 }

@@ -17,12 +17,15 @@ struct MailMessage: Hashable, Identifiable {
     var messageID: String
     var sender: String
     var subject: String
+    /// Where to open it when it didn't come from Mail (a Gmail web link).
+    var link: URL? = nil
 
     /// "Noa Levi <noa@x.com>" → "Noa Levi"; a bare address stays as it is.
     var senderName: String { MailRead.displayName(sender) }
 
     /// Opens this message in Mail.
     var url: URL? {
+        if let link { return link }
         guard !messageID.isEmpty else { return nil }
         let id = messageID.trimmingCharacters(in: CharacterSet(charactersIn: "<>"))
         guard let encoded = "<\(id)>".addingPercentEncoding(withAllowedCharacters: .alphanumerics.union(CharacterSet(charactersIn: "@.-_"))) else { return nil }
@@ -36,6 +39,8 @@ enum MailSourceKind: Hashable {
     case mailApp
     /// Gmail open in a browser tab: only the inbox count from the tab's title.
     case browser(String)
+    /// The Gmail API, through the Google sign-in.
+    case gmailAPI(String)
 }
 
 struct MailSnapshot: Hashable {
@@ -58,6 +63,7 @@ struct MailSnapshot: Hashable {
     /// True when what's shown is Gmail (a Gmail account, or a Gmail tab).
     var isGmail: Bool {
         if case .browser = source { return true }
+        if case .gmailAPI = source { return true }
         return !accounts.isEmpty && accounts.allSatisfy(\.isGmail)
     }
 }
@@ -174,6 +180,10 @@ final class MailMonitor: ObservableObject {
 
     func refresh() {
         guard !busy else { return }
+        if GoogleAccount.shared.isSignedIn {
+            refreshFromGoogle()
+            return
+        }
         busy = true
         let running = Set(NSWorkspace.shared.runningApplications.compactMap(\.bundleIdentifier))
         let mail = running.contains(Self.mailID)
@@ -204,6 +214,24 @@ final class MailMonitor: ObservableObject {
                         self.state = next
                     }
                 }
+            }
+        }
+    }
+
+    /// Signed in to Google: the Gmail API gives the real Primary inbox, no app needed.
+    private func refreshFromGoogle() {
+        busy = true
+        let email: String
+        if case .signedIn(let e) = GoogleAccount.shared.status { email = e } else { email = "Gmail" }
+        Task { @MainActor in
+            defer { self.busy = false }
+            do {
+                let snap = try await GmailAPI.snapshot(email: email)
+                if self.state != .ready(snap) { self.state = .ready(snap) }
+            } catch {
+                Log.mail.error("gmail api: \(error.localizedDescription, privacy: .public)")
+                if case .ready = self.state { return }
+                self.state = .closed
             }
         }
     }
@@ -346,25 +374,32 @@ struct MailWidget: View {
 struct MailClosed: View {
     let size: WidgetSize
     @Environment(\.widgetTheme) private var theme
+    @ObservedObject private var account = GoogleAccount.shared
+    @EnvironmentObject private var state: AppState
     private var hasMail: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: MailMonitor.mailID) != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             M3Header(title: "Gmail", symbol: "envelope.fill")
             VStack(spacing: 10) {
+                if size.h >= 4 {
                 Image(systemName: "envelope.open.fill")
                     .font(.system(size: size.h >= 4 ? 30 : 18, weight: .bold))
                     .foregroundStyle(theme.m3.onTertiaryContainer)
                     .frame(width: size.h >= 4 ? 92 : 52, height: size.h >= 4 ? 92 : 52)
                     .background(ExpressiveShape(kind: .clover).fill(theme.m3.tertiaryContainer))
+                }
                 if size != .small {
-                    Text("Open Mail or Gmail to see your unread mail")
+                    Text("Sign in with Google to see your Primary inbox")
                         .font(theme.type.label(12, .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
                         .multilineTextAlignment(.center).lineLimit(2)
                 }
                 HStack(spacing: 6) {
-                    if hasMail { M3Button(title: "Mail", symbol: "envelope", filled: true, action: MailMonitor.openMail) }
-                    if size != .small || !hasMail { M3Button(title: "Gmail", symbol: "globe", action: MailMonitor.openGmail) }
+                    // The best source: the Gmail API through the Google sign-in.
+                    M3Button(title: "Sign in with Google", symbol: "person.crop.circle", filled: true) {
+                        if account.status == .notConfigured { state.openSettings() } else { account.signIn() }
+                    }
+                    if size != .small && hasMail { M3Button(title: "Mail", symbol: "envelope", action: MailMonitor.openMail) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -383,7 +418,7 @@ struct MailContent: View {
     private var title: String { snapshot.isGmail ? "Gmail" : "Mail" }
     private var isBrowser: Bool { if case .browser = snapshot.source { true } else { false } }
     private var browserName: String { if case .browser(let b) = snapshot.source { b } else { "" } }
-    private func openInbox() { isBrowser ? MailMonitor.openGmail() : MailMonitor.openMail() }
+    private func openInbox() { snapshot.source == .mailApp ? MailMonitor.openMail() : MailMonitor.openGmail() }
     private var large: Bool { size.h >= 4 }
 
     var body: some View {

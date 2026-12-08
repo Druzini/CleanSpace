@@ -7,6 +7,7 @@ struct SettingsView: View {
             StylesSettings().tabItem { Label("Styles", systemImage: "paintpalette") }
             DockSettings().tabItem { Label("Dock", systemImage: "dock.rectangle") }
             WorkspacesSettings().tabItem { Label("Workspaces", systemImage: "square.stack.3d.up") }
+            AccountsSettings().tabItem { Label("Accounts", systemImage: "person.crop.circle") }
             CleanupSettings().tabItem { Label("Cleanup", systemImage: "wand.and.stars") }
             LicenseSettings().tabItem { Label("License", systemImage: "key") }
             DiagnosticsSettings().tabItem { Label("Diagnostics", systemImage: "stethoscope") }

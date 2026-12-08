@@ -339,6 +339,8 @@ struct WidgetContent: View {
         case .nowPlaying: NowPlayingWidget(widget: widget)
         case .games: GameLibraryWidget(widget: widget)
         case .mail: MailWidget(widget: widget)
+        case .tasks: GoogleTasksWidget(widget: widget)
+        case .drive: DriveWidget(widget: widget)
         }
     }
 }
@@ -506,11 +508,13 @@ private struct WidgetConfigView: View {
                     NowPlayingOptions()
                 case .mail:
                     MailOptions(widgetID: widget.id)
-                case .workspaces, .recents, .inbox, .games:
+                case .workspaces, .recents, .inbox, .games, .tasks, .drive:
                     Text("No options yet.").foregroundStyle(.secondary)
                 }
             }
             Section("Appearance") {
+                Toggle("Colored band", isOn: Binding(get: { widget.bool("band", true) },
+                                                     set: { home.set(widget.id, "band", $0 ? "1" : "0") }))
                 Picker("Color", selection: home.binding(widget.id, "tint")) {
                     ForEach(WidgetTint.allCases) { tint in
                         Text(tint == .none ? "Widget's own" : tint.title).tag(tint.rawValue)

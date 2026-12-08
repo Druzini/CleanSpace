@@ -1,0 +1,180 @@
+import AppKit
+import Foundation
+
+/// Authorized JSON calls to Google's REST APIs.
+@MainActor
+enum GoogleAPI {
+    static func request(_ url: String, method: String = "GET", json: Any? = nil) async throws -> Data {
+        let token = try await GoogleAccount.shared.token()
+        guard let u = URL(string: url) else { throw GoogleError.message("Bad URL") }
+        var r = URLRequest(url: u)
+        r.httpMethod = method
+        r.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        if let json {
+            r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            r.httpBody = try JSONSerialization.data(withJSONObject: json)
+        }
+        let (data, response) = try await URLSession.shared.data(for: r)
+        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard (200..<300).contains(code) else { throw GoogleError.http(code, String(data: data, encoding: .utf8) ?? "") }
+        return data
+    }
+
+    static func get<T: Decodable>(_ url: String, as: T.Type) async throws -> T {
+        try JSONDecoder().decode(T.self, from: try await request(url))
+    }
+
+    static func encode(_ s: String) -> String { GoogleAccount.formEncode(s) }
+}
+
+// MARK: - Gmail
+
+enum GmailAPI {
+    struct List: Decodable { var messages: [Ref]?; struct Ref: Decodable { var id: String; var threadId: String } }
+    struct Label: Decodable { var messagesUnread: Int? }
+    struct Message: Decodable {
+        var id: String
+        var threadId: String
+        var internalDate: String?
+        var payload: Payload?
+        struct Payload: Decodable { var headers: [Header]? }
+        struct Header: Decodable { var name: String; var value: String }
+
+        func header(_ name: String) -> String {
+            payload?.headers?.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }?.value ?? ""
+        }
+    }
+
+    /// Unread Primary inbox count and the newest unread messages, as the Mail widget's snapshot.
+    @MainActor
+    static func snapshot(email: String) async throws -> MailSnapshot {
+        let base = "https://gmail.googleapis.com/gmail/v1/users/me"
+        let label = try await GoogleAPI.get("\(base)/labels/INBOX", as: Label.self)
+        let q = GoogleAPI.encode("is:unread in:inbox category:primary")
+        let list = try await GoogleAPI.get("\(base)/messages?q=\(q)&maxResults=8", as: List.self)
+        var messages: [MailMessage] = []
+        for ref in list.messages ?? [] {
+            let m = try await GoogleAPI.get("\(base)/messages/\(ref.id)?format=metadata&metadataHeaders=From&metadataHeaders=Subject",
+                                            as: Message.self)
+            messages.append(mailMessage(m, account: email))
+        }
+        messages.sort { $0.received > $1.received }
+        return MailSnapshot(source: .gmailAPI(email),
+                            accounts: [MailAccount(name: email, server: "gmail.com", unread: label.messagesUnread ?? messages.count)],
+                            messages: messages)
+    }
+
+    static func mailMessage(_ m: Message, account: String) -> MailMessage {
+        let ms = Double(m.internalDate ?? "") ?? 0
+        return MailMessage(account: account, received: Date(timeIntervalSince1970: ms / 1000), messageID: "",
+                           sender: m.header("From"), subject: m.header("Subject"),
+                           link: URL(string: "https://mail.google.com/mail/u/0/#inbox/\(m.threadId)"))
+    }
+}
+
+// MARK: - Tasks
+
+struct GoogleTask: Identifiable, Hashable, Decodable {
+    var id: String
+    var title: String
+    var status: String
+    var due: String?
+    var notes: String?
+
+    var done: Bool { status == "completed" }
+    /// Google keeps only the date of a due time (always midnight UTC).
+    var dueDate: Date? { due.flatMap(GoogleAPIDates.parse) }
+}
+
+enum TasksAPI {
+    static let base = "https://tasks.googleapis.com/tasks/v1/lists/@default/tasks"
+    struct List: Decodable { var items: [GoogleTask]? }
+
+    @MainActor static func list() async throws -> [GoogleTask] {
+        let all = try await GoogleAPI.get("\(base)?showCompleted=true&showHidden=true&maxResults=100", as: List.self).items ?? []
+        return sorted(all)
+    }
+
+    /// Open tasks first (soonest due first, undated after), then the done ones.
+    static func sorted(_ tasks: [GoogleTask]) -> [GoogleTask] {
+        let titled = tasks.filter { !$0.title.trimmingCharacters(in: .whitespaces).isEmpty }
+        let open = titled.filter { !$0.done }.sorted { a, b in
+            switch (a.dueDate, b.dueDate) {
+            case let (x?, y?): x < y
+            case (_?, nil): true
+            default: false
+            }
+        }
+        return open + titled.filter(\.done)
+    }
+
+    @MainActor static func setDone(_ task: GoogleTask, _ done: Bool) async throws {
+        let body: [String: Any] = done ? ["status": "completed"] : ["status": "needsAction", "completed": NSNull()]
+        _ = try await GoogleAPI.request("\(base)/\(task.id)", method: "PATCH", json: body)
+    }
+
+    @MainActor static func add(_ title: String) async throws {
+        _ = try await GoogleAPI.request(base, method: "POST", json: ["title": title])
+    }
+}
+
+// MARK: - Drive
+
+struct DriveFile: Identifiable, Hashable, Decodable {
+    var id: String
+    var name: String
+    var mimeType: String
+    var modifiedTime: String?
+    var webViewLink: String?
+
+    var modified: Date? { modifiedTime.flatMap(GoogleAPIDates.parse) }
+
+    /// Docs, Sheets, Slides… as a short kind and its color.
+    var kind: (name: String, hex: String, symbol: String) {
+        switch mimeType {
+        case "application/vnd.google-apps.document": ("Docs", "#1A73E8", "doc.text.fill")
+        case "application/vnd.google-apps.spreadsheet": ("Sheets", "#188038", "tablecells.fill")
+        case "application/vnd.google-apps.presentation": ("Slides", "#F9AB00", "rectangle.on.rectangle.angled.fill")
+        case "application/vnd.google-apps.form": ("Forms", "#7248B9", "list.bullet.rectangle.fill")
+        case "application/pdf": ("PDF", "#D93025", "doc.richtext.fill")
+        case let m where m.hasPrefix("image/"): ("Image", "#E37400", "photo.fill")
+        case let m where m.hasPrefix("video/"): ("Video", "#C5221F", "film.fill")
+        default: ("File", "#5F6368", "doc.fill")
+        }
+    }
+}
+
+struct DriveStorage: Hashable {
+    var used: Int64
+    var limit: Int64?
+    var fraction: Double { guard let limit, limit > 0 else { return 0 } ; return min(1, Double(used) / Double(limit)) }
+}
+
+enum DriveAPI {
+    struct Files: Decodable { var files: [DriveFile]? }
+    struct About: Decodable { var storageQuota: Quota; struct Quota: Decodable { var limit: String?; var usage: String? } }
+
+    @MainActor static func recent() async throws -> [DriveFile] {
+        let q = GoogleAPI.encode("trashed = false and mimeType != 'application/vnd.google-apps.folder'")
+        let fields = GoogleAPI.encode("files(id,name,mimeType,modifiedTime,webViewLink)")
+        return try await GoogleAPI.get(
+            "https://www.googleapis.com/drive/v3/files?q=\(q)&orderBy=modifiedTime%20desc&pageSize=10&fields=\(fields)",
+            as: Files.self).files ?? []
+    }
+
+    @MainActor static func storage() async throws -> DriveStorage {
+        let a = try await GoogleAPI.get("https://www.googleapis.com/drive/v3/about?fields=storageQuota", as: About.self)
+        return DriveStorage(used: Int64(a.storageQuota.usage ?? "") ?? 0, limit: a.storageQuota.limit.flatMap { Int64($0) })
+    }
+}
+
+/// Google's RFC 3339 times, with or without milliseconds ("…00:00.000Z" or "…00:00Z").
+enum GoogleAPIDates {
+    static func parse(_ s: String) -> Date? {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime]
+        return f.date(from: s)
+    }
+}
