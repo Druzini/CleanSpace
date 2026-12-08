@@ -176,15 +176,17 @@ struct WidgetCard<Content: View>: View {
     var body: some View {
         let style = styles.active
         let tokens = LookTokens(style: style)
-        let shape = RoundedRectangle(cornerRadius: tokens.cornerRadius, style: .continuous)
-        // The widget's own color, unless the user picked one in Edit Widget.
-        let hue = WidgetTint(rawValue: widget.string("tint"))?.color ?? widget.kind.signature
+        let shape = RoundedRectangle(cornerRadius: style.look == .neon ? 22 : 28, style: .continuous)
         let plain = widget.bool("plain", false)
         let shown = plain ? nil : backdrop
         // A picture behind the card always carries white text.
         let scheme: ColorScheme = shown != nil ? .dark : tokens.scheme
-        let theme = WidgetTheme(look: style.look, hue: hue, isLight: scheme == .light,
-                                font: style.font.design, hasBackdrop: shown != nil)
+        // Colors come from the wallpaper, Material You style, unless the user picked one in Edit Widget.
+        let seed = WidgetTint(rawValue: widget.string("tint"))?.color ?? style.seed
+        let m3 = MaterialScheme(seed: seed, dark: scheme == .dark)
+        let theme = WidgetTheme(look: style.look, hue: m3.primary, isLight: scheme == .light,
+                                font: style.font.design, hasBackdrop: shown != nil, m3: m3)
+        let hue = m3.primary
         content
             .frame(width: max(0, size.width - 2 * LookTokens.padding), height: max(0, size.height - 2 * LookTokens.padding),
                    alignment: .topLeading)
@@ -198,11 +200,11 @@ struct WidgetCard<Content: View>: View {
                 if let shown {
                     BackdropView(backdrop: shown, look: style.look)
                 } else {
-                    WidgetSurface(look: style.look, hue: hue, shape: shape)
+                    M3Surface(look: style.look, scheme: m3, shape: shape)
                 }
             }
             .clipShape(shape)
-            .overlay { WidgetBorder(look: style.look, hue: hue, shape: shape, hasBackdrop: shown != nil) }
+            .overlay { if style.look == .neon { shape.strokeBorder(hue.opacity(0.9), lineWidth: 1.3) } }
             .shadow(color: style.look == .neon ? hue.opacity(0.45) : tokens.shadowColor,
                     radius: tokens.shadowRadius, y: tokens.shadowY)
             .environment(\.colorScheme, scheme)

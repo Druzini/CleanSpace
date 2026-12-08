@@ -301,23 +301,38 @@ enum MailScript {
 
 // MARK: - Views
 
+/// The three ways the Gmail widget can look; Small is always the hero card.
+enum MailVariant: String, CaseIterable, Identifiable {
+    case tiles, count, list
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .tiles: "Sender tiles"
+        case .count: "Big count"
+        case .list: "List"
+        }
+    }
+}
+
 struct MailWidget: View {
     let widget: WidgetInstance
     @ObservedObject private var monitor = MailMonitor.shared
 
     var body: some View {
+        let variant = MailVariant(rawValue: widget.string("variant")) ?? .tiles
         Group {
             switch monitor.state {
             case .loading:
-                MailContent(snapshot: .sample(), size: widget.size).redacted(reason: .placeholder)
+                MailContent(snapshot: .sample(), size: widget.size, variant: variant).redacted(reason: .placeholder)
             case .ready(let snapshot):
-                MailContent(snapshot: snapshot.filtered(gmailOnly: !widget.bool("allMail", false)), size: widget.size)
+                MailContent(snapshot: snapshot.filtered(gmailOnly: !widget.bool("allMail", false)), size: widget.size, variant: variant)
             case .closed:
                 MailClosed(size: widget.size)
             case .denied:
-                GlassPanel(title: "Gmail", systemImage: "envelope") {
-                    WidgetEmptyState(symbol: "lock", title: "Allow CleanSpace to read Mail", actionTitle: "Open Settings",
-                                     action: MailMonitor.openAutomationSettings)
+                VStack(alignment: .leading) {
+                    M3Header(title: "Gmail", symbol: "envelope.fill")
+                    M3EmptyState(symbol: "lock.fill", title: "Allow CleanSpace to read Mail", actionTitle: "Open Settings",
+                                 action: MailMonitor.openAutomationSettings, compact: widget.size == .small)
                 }
             }
         }
@@ -330,22 +345,26 @@ struct MailWidget: View {
 /// Neither Mail nor Gmail is open: one tap opens either.
 struct MailClosed: View {
     let size: WidgetSize
+    @Environment(\.widgetTheme) private var theme
     private var hasMail: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: MailMonitor.mailID) != nil }
 
     var body: some View {
-        GlassPanel(title: "Gmail", systemImage: "envelope") {
-            VStack(spacing: 8) {
-                MailGlyph(count: nil, diameter: size.h >= 4 ? 72 : 44)
-                Text(size == .small ? "Mail is closed" : "Open Mail or Gmail to see your unread mail")
-                    .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center).lineLimit(2)
-                HStack(spacing: 6) {
-                    if hasMail { Button("Mail", action: MailMonitor.openMail) }
-                    if size != .small || !hasMail { Button("Gmail", action: MailMonitor.openGmail) }
+        VStack(alignment: .leading, spacing: 8) {
+            M3Header(title: "Gmail", symbol: "envelope.fill")
+            VStack(spacing: 10) {
+                Image(systemName: "envelope.open.fill")
+                    .font(.system(size: size.h >= 4 ? 30 : 18, weight: .bold))
+                    .foregroundStyle(theme.m3.onTertiaryContainer)
+                    .frame(width: size.h >= 4 ? 92 : 52, height: size.h >= 4 ? 92 : 52)
+                    .background(ExpressiveShape(kind: .clover).fill(theme.m3.tertiaryContainer))
+                if size != .small {
+                    Text("Open Mail or Gmail to see your unread mail")
+                        .font(theme.type.label(12, .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
+                        .multilineTextAlignment(.center).lineLimit(2)
                 }
-                .buttonStyle(.bordered).controlSize(.small)
-                if size.h >= 4 {
-                    Text("Add your Google account in Mail (System Settings ▸ Internet Accounts) to see senders and subjects here.")
-                        .font(.caption2).foregroundStyle(.tertiary).multilineTextAlignment(.center).frame(maxWidth: 240)
+                HStack(spacing: 6) {
+                    if hasMail { M3Button(title: "Mail", symbol: "envelope", filled: true, action: MailMonitor.openMail) }
+                    if size != .small || !hasMail { M3Button(title: "Gmail", symbol: "globe", action: MailMonitor.openGmail) }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -353,184 +372,232 @@ struct MailClosed: View {
     }
 }
 
-/// An envelope in a disc of the widget's color, with the unread count on it.
-struct MailGlyph: View {
-    var count: Int?
-    var diameter: CGFloat
-    @Environment(\.widgetTheme) private var theme
-
-    var body: some View {
-        ZStack(alignment: .topTrailing) {
-            Circle()
-                .fill(LinearGradient(colors: [theme.hue, theme.hue.mixed(with: .black, by: 0.3)], startPoint: .topLeading, endPoint: .bottomTrailing))
-                .overlay(Image(systemName: "envelope.fill").font(.system(size: diameter * 0.38, weight: .semibold)).foregroundStyle(.white))
-                .frame(width: diameter, height: diameter)
-                .neonGlow(radius: 8)
-            if let count, count > 0 {
-                Text(count > 999 ? "999+" : "\(count)")
-                    .font(.system(size: diameter * 0.2, weight: .bold).monospacedDigit())
-                    .foregroundStyle(theme.hue)
-                    .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(Capsule().fill(.white))
-                    .offset(x: 6, y: -2)
-            }
-        }
-    }
-}
-
 struct MailContent: View {
     let snapshot: MailSnapshot
     let size: WidgetSize
+    var variant: MailVariant = .tiles
     var now = Date()
     @Environment(\.widgetTheme) private var theme
 
     private var title: String { snapshot.isGmail ? "Gmail" : "Mail" }
+    private var isBrowser: Bool { if case .browser = snapshot.source { true } else { false } }
+    private var browserName: String { if case .browser(let b) = snapshot.source { b } else { "" } }
+    private func openInbox() { isBrowser ? MailMonitor.openGmail() : MailMonitor.openMail() }
+    private var large: Bool { size.h >= 4 }
 
     var body: some View {
         Group {
-            if size == .small { small } else { list }
+            if size.w <= 2 && size.h <= 2 {
+                hero
+            } else if snapshot.messages.isEmpty {
+                quiet
+            } else {
+                switch variant {
+                case .tiles: tiles
+                case .count: count
+                case .list: list
+                }
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private var accessory: AnyView {
-        AnyView(Button(action: openInbox) {
-            Image(systemName: "arrow.up.right").font(.caption.weight(.bold))
+    private var header: some View {
+        M3Header(title: title, symbol: "envelope.fill") {
+            if snapshot.unread > 0 { M3Chip(text: "\(snapshot.unread) new") }
         }
-        .buttonStyle(.plain).foregroundStyle(.secondary).help(isBrowser ? "Open Gmail" : "Open Mail"))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: openInbox)
     }
 
-    private var isBrowser: Bool { if case .browser = snapshot.source { true } else { false } }
-    private func openInbox() { isBrowser ? MailMonitor.openGmail() : MailMonitor.openMail() }
-
-    // 2×2: the big count, and who wrote last.
-    private var small: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            WidgetHeader(title: title, systemImage: "envelope") { accessory }
+    // Small: the count in a sunny cookie on the scheme's strong color.
+    private var hero: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: "envelope.fill").font(.system(size: 13, weight: .bold))
+                Text(title).font(theme.type.title(14))
+                Spacer(minLength: 0)
+                HStack(spacing: -7) {
+                    ForEach(snapshot.messages.prefix(3)) { m in
+                        M3Token(text: m.initial, index: stableIndex(m.senderName), size: 22)
+                    }
+                }
+            }
+            .foregroundStyle(theme.m3.primary)
             Spacer(minLength: 0)
-            Text("\(snapshot.unread)")
-                .font(theme.hero(46, weight: .light))
-                .foregroundStyle(snapshot.unread > 0 ? theme.ink : .secondary)
-                .neonGlow(radius: 6)
-                .minimumScaleFactor(0.5).lineLimit(1)
-            Text(snapshot.unread == 0 ? "Inbox zero" : "unread")
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            if let first = snapshot.messages.first {
-                Text(first.senderName).font(.caption2).foregroundStyle(.tertiary).lineLimit(1)
+            HStack(alignment: .bottom) {
+                M3CookieNumber(text: snapshot.unread > 999 ? "999+" : "\(snapshot.unread)", size: 82, kind: .sunny)
+                Spacer(minLength: 0)
+                Text(snapshot.unread == 0 ? "All read" : "new")
+                    .font(theme.type.label(13)).foregroundStyle(theme.m3.onSurfaceVariant)
             }
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: openInbox)
     }
 
-    private var list: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            WidgetHeader(title: title, systemImage: "envelope") { accessory }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text("\(snapshot.unread)")
-                    .font(theme.hero(size.h >= 4 ? 40 : 30, weight: .light))
-                    .foregroundStyle(snapshot.unread > 0 ? theme.ink : .secondary)
-                    .neonGlow(radius: 6)
-                Text(snapshot.unread == 0 ? "Inbox zero" : "unread")
-                    .font(.callout.weight(.medium)).foregroundStyle(.secondary)
-                Spacer(minLength: 0)
-                if snapshot.accounts.count > 1 && size.w >= 4 {
-                    accountChips
-                }
-            }
-            if snapshot.messages.isEmpty {
-                emptyLine
-            } else {
-                ViewThatFits(in: .vertical) {
-                    ForEach(Array(stride(from: min(snapshot.messages.count, 7), through: 1, by: -1)), id: \.self) { limit in
-                        rows(limit)
+    // No messages to show: inbox zero, or only a count from a browser tab.
+    private var quiet: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            let narrow = size.w <= 2
+            let layout = narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12)) : AnyLayout(HStackLayout(spacing: 14))
+            layout {
+                M3CookieNumber(text: "\(snapshot.unread)", size: large ? 120 : 84, kind: snapshot.unread == 0 ? .clover : .cookie9)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(snapshot.unread == 0 ? "You're all caught up" : "unread")
+                        .font(theme.type.label(15)).foregroundStyle(theme.m3.onSurface)
+                    if isBrowser {
+                        Text("From Gmail in \(browserName). Add your Google account to Mail to see who wrote.")
+                            .font(theme.type.body(12)).foregroundStyle(theme.m3.onSurfaceVariant).lineLimit(3)
                     }
                 }
             }
+            .frame(maxHeight: .infinity)
         }
     }
 
-    private func rows(_ limit: Int) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(snapshot.messages.prefix(limit)) { MailRow(message: $0, now: now) }
-        }
-        .frame(maxHeight: .infinity, alignment: .top)
-    }
-
-    @ViewBuilder private var emptyLine: some View {
-        if isBrowser {
-            Text("Showing Gmail open in \(browserName). Add your Google account to Mail to see who wrote.")
-                .font(.caption).foregroundStyle(.tertiary).lineLimit(3)
-        } else if snapshot.unread == 0 {
-            if size.h >= 4 {
-                VStack(spacing: 8) {
-                    Image(systemName: "checkmark.seal.fill")
-                        .font(.system(size: 44, weight: .regular))
-                        .foregroundStyle(theme.ink)
-                        .neonGlow(radius: 8)
-                    Text("You're all caught up").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else {
-                Label("You're all caught up", systemImage: "checkmark.seal")
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private var browserName: String { if case .browser(let b) = snapshot.source { b } else { "" } }
-
-    private var accountChips: some View {
-        HStack(spacing: 4) {
-            ForEach(snapshot.accounts.filter { $0.unread > 0 }.prefix(3), id: \.name) { account in
-                Text("\(account.name) \(account.unread)")
-                    .font(.caption2.weight(.semibold)).lineLimit(1)
-                    .padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(Capsule().fill(theme.hue.opacity(0.18)))
-            }
-        }
-    }
-}
-
-/// One unread message: a colored initial, who, what, and when.
-struct MailRow: View {
-    let message: MailMessage
-    var now = Date()
-    @State private var hovering = false
-    @Environment(\.widgetTheme) private var theme
-
-    var body: some View {
-        Button { MailMonitor.open(message) } label: {
-            HStack(spacing: 8) {
-                Text(String(message.senderName.first.map(String.init) ?? "?").uppercased())
-                    .font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(Self.color(for: message.senderName)))
-                VStack(alignment: .leading, spacing: 0) {
-                    HStack {
-                        Text(message.senderName).font(.caption.weight(.semibold)).lineLimit(1)
-                        Spacer(minLength: 4)
-                        Text(MailRead.age(message.received, now: now))
-                            .font(.caption2.monospacedDigit()).foregroundStyle(theme.ink)
+    // A: each email its own tonal tile, the tiles one connected group.
+    private var tiles: some View {
+        let shown = Array(snapshot.messages.prefix(large ? 4 : 2))
+        return VStack(alignment: .leading, spacing: 10) {
+            header
+            Grid(horizontalSpacing: 5, verticalSpacing: 5) {
+                ForEach(0..<(shown.count + 1) / 2, id: \.self) { r in
+                    GridRow {
+                        ForEach(r * 2..<min(r * 2 + 2, shown.count), id: \.self) { i in
+                            tile(shown[i], corners: .grid(i, count: shown.count))
+                        }
                     }
-                    Text(message.subject.isEmpty ? "(no subject)" : message.subject)
-                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             }
-            .padding(.horizontal, 6).padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 8).fill(.primary.opacity(hovering ? 0.08 : 0)))
+            if large {
+                HStack(spacing: 6) {
+                    HStack(spacing: -6) {
+                        ForEach(snapshot.messages.dropFirst(4).prefix(3)) { m in
+                            M3Token(text: m.initial, index: stableIndex(m.senderName), size: 22)
+                        }
+                    }
+                    if snapshot.unread > 4 {
+                        Text("+\(snapshot.unread - 4) more").font(theme.type.label(12, .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
+                    }
+                    Spacer()
+                    M3Button(title: "Open", symbol: "arrow.up.right", action: openInbox)
+                }
+            }
+        }
+    }
+
+    private func tile(_ m: MailMessage, corners: RectangleCornerRadii) -> some View {
+        let index = stableIndex(m.senderName)
+        let family = theme.m3.family(index)
+        return Button { MailMonitor.open(m) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack {
+                    M3Token(text: m.initial, index: index, size: 26, inverted: true)
+                    Spacer(minLength: 0)
+                    Text(MailRead.age(m.received, now: now)).font(theme.type.label(11)).foregroundStyle(family.on.opacity(0.75))
+                }
+                Text(m.senderName).font(theme.type.label(13, .bold)).foregroundStyle(family.on).lineLimit(1)
+                Text(m.subject.isEmpty ? "(no subject)" : m.subject)
+                    .font(theme.type.body(12)).foregroundStyle(family.on.opacity(0.8)).lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(10)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(UnevenRoundedRectangle(cornerRadii: corners, style: .continuous).fill(family.container))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .onHover { hovering = $0 }
     }
 
-    /// A steady color per sender, from a small soft palette.
-    static func color(for name: String) -> Color {
-        let palette = ["#FF6B4A", "#0A84FF", "#30D158", "#BF5AF2", "#FF9F0A", "#40C8E0", "#FF375F", "#5E5CE6"]
-        let sum = name.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
-        return Color(hex: palette[sum % palette.count])!
+    // B: the number is the hero, in a cookie; the newest emails beneath.
+    private var count: some View {
+        Group {
+            if large {
+                VStack(alignment: .leading, spacing: 12) {
+                    M3Header(title: title, symbol: "envelope.fill")
+                    HStack(spacing: 14) {
+                        M3CookieNumber(text: "\(snapshot.unread)", size: 128)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("unread").font(theme.type.label(16)).foregroundStyle(theme.m3.onSurface)
+                            if let first = snapshot.messages.first {
+                                Text("Newest from \(first.senderName)").font(theme.type.body(12))
+                                    .foregroundStyle(theme.m3.onSurfaceVariant).lineLimit(2)
+                            }
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    VStack(spacing: 4) {
+                        ForEach(snapshot.messages.prefix(2)) { messageCard($0) }
+                    }
+                }
+            } else {
+                HStack(spacing: 14) {
+                    M3CookieNumber(text: "\(snapshot.unread)", size: 112)
+                    VStack(alignment: .leading, spacing: 8) {
+                        M3Header(title: title, symbol: "envelope.fill")
+                        Spacer(minLength: 0)
+                        if let first = snapshot.messages.first { messageCard(first) }
+                    }
+                }
+            }
+        }
     }
+
+    private func messageCard(_ m: MailMessage) -> some View {
+        Button { MailMonitor.open(m) } label: {
+            HStack(spacing: 10) {
+                M3Token(text: m.initial, index: stableIndex(m.senderName), size: 30)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(m.senderName).font(theme.type.label(13, .bold)).foregroundStyle(theme.m3.onSurface).lineLimit(1)
+                    Text(m.subject).font(theme.type.body(12)).foregroundStyle(theme.m3.onSurfaceVariant).lineLimit(1)
+                }
+                Spacer(minLength: 0)
+                Text(MailRead.age(m.received, now: now)).font(theme.type.label(11)).foregroundStyle(theme.m3.primary)
+            }
+            .padding(10)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(theme.m3.surfaceContainerHighest))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    // C: a connected list, as many as fit.
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            header
+            ViewThatFits(in: .vertical) {
+                ForEach(Array(stride(from: min(snapshot.messages.count, 7), through: 1, by: -1)), id: \.self) { limit in
+                    rows(Array(snapshot.messages.prefix(limit)))
+                }
+            }
+        }
+    }
+
+    private func rows(_ shown: [MailMessage]) -> some View {
+        VStack(spacing: 2) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, m in
+                Button { MailMonitor.open(m) } label: {
+                    HStack(spacing: 9) {
+                        M3Token(text: m.initial, index: stableIndex(m.senderName), size: 24)
+                        Text(m.senderName).font(theme.type.label(13, .bold)).foregroundStyle(theme.m3.onSurface).lineLimit(1)
+                        Text(m.subject).font(theme.type.body(12)).foregroundStyle(theme.m3.onSurfaceVariant).lineLimit(1)
+                        Spacer(minLength: 0)
+                        Text(MailRead.age(m.received, now: now)).font(theme.type.label(11)).foregroundStyle(theme.m3.primary)
+                    }
+                    .m3Row(first: i == 0, last: i == shown.count - 1)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+}
+
+private extension MailMessage {
+    var initial: String { senderName.first.map { String($0).uppercased() } ?? "?" }
 }
 
 extension MailSnapshot {
@@ -558,6 +625,10 @@ struct MailOptions: View {
     @EnvironmentObject private var home: HomeStore
 
     var body: some View {
+        Picker("Layout", selection: home.binding(widgetID, "variant", default: "tiles")) {
+            ForEach(MailVariant.allCases) { Text($0.title).tag($0.rawValue) }
+        }
+        Text("The Small size always shows the count.").font(.caption).foregroundStyle(.secondary)
         Toggle("Only Gmail accounts", isOn: Binding(get: { !home.boolBinding(widgetID, "allMail", default: false).wrappedValue },
                                                     set: { home.set(widgetID, "allMail", $0 ? "0" : "1") }))
         Text("Reads unread mail from Apple Mail while it's open. Add Gmail in System Settings ▸ Internet Accounts with Mail on. Without Mail, a Gmail tab in your browser shows the count.")

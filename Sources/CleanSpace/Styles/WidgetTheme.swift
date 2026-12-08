@@ -38,11 +38,14 @@ struct WidgetTheme {
     var font: Font.Design = .default
     /// A full-bleed picture or color behind the widget (Weather's sky, album art).
     var hasBackdrop = false
+    /// Material color roles for this widget, from the style's wallpaper (or the widget's own color).
+    var m3 = MaterialScheme(seed: .blue, dark: true)
 
     var isNeon: Bool { look == .neon }
 
-    /// The color for text and small marks: darker on light surfaces so it stays readable.
-    var ink: Color { isLight && !hasBackdrop ? hue.mixed(with: .black, by: 0.32) : hue }
+    /// The color for text and small marks: the scheme's primary, which is already
+    /// dark on light surfaces and light on dark ones.
+    var ink: Color { hasBackdrop ? hue : m3.primary }
 
     /// Big numbers and titles, in the style's font.
     func hero(_ size: CGFloat, weight: Font.Weight = .light) -> Font {
