@@ -379,6 +379,7 @@ struct MailContent: View {
     var now = Date()
     @Environment(\.widgetTheme) private var theme
 
+    @Environment(\.cardHasBand) private var hasBand
     private var title: String { snapshot.isGmail ? "Gmail" : "Mail" }
     private var isBrowser: Bool { if case .browser = snapshot.source { true } else { false } }
     private var browserName: String { if case .browser(let b) = snapshot.source { b } else { "" } }
@@ -413,17 +414,14 @@ struct MailContent: View {
     // Small: the count in a sunny cookie on the scheme's strong color.
     private var hero: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 6) {
-                Image(systemName: "envelope.fill").font(.system(size: 13, weight: .bold))
-                Text(title).font(theme.type.title(14))
-                Spacer(minLength: 0)
-                HStack(spacing: -7) {
+            M3Header(title: title, symbol: "envelope.fill") {
+                // A small band has room for the name only.
+                if !hasBand { HStack(spacing: -7) {
                     ForEach(snapshot.messages.prefix(3)) { m in
                         M3Token(text: m.initial, index: stableIndex(m.senderName), size: 22)
                     }
-                }
+                } }
             }
-            .foregroundStyle(theme.m3.primary)
             Spacer(minLength: 0)
             HStack(alignment: .bottom) {
                 M3CookieNumber(text: snapshot.unread > 999 ? "999+" : "\(snapshot.unread)", size: 82, kind: .sunny)

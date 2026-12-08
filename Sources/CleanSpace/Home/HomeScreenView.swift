@@ -179,35 +179,61 @@ struct WidgetCard<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: style.look == .neon ? 22 : 28, style: .continuous)
         let plain = widget.bool("plain", false)
         let shown = plain ? nil : backdrop
+        // The app-band card: a band in the app's color, a body tinted from it.
+        let palette = CardPalette.forStyle(style)
+        let tint = WidgetTint(rawValue: widget.string("tint"))?.color
+        let bandColor = tint ?? palette.band(widget.kind)
+        let showBand = widget.bool("band", true)
+        let bandHeight: CGFloat = showBand ? (widget.size.h >= 4 ? 60 : 46) : 0
         // A picture behind the card always carries white text.
-        let scheme: ColorScheme = shown != nil ? .dark : tokens.scheme
-        // Colors come from the wallpaper, Material You style, unless the user picked one in Edit Widget.
-        let seed = WidgetTint(rawValue: widget.string("tint"))?.color ?? style.seed
-        let m3 = MaterialScheme(seed: seed, dark: scheme == .dark)
+        let scheme: ColorScheme = shown != nil || palette.isDark ? .dark : .light
+        let bodyFill = palette.body(bandColor)
+        let m3 = Self.scheme(band: bandColor, body: bodyFill, dark: scheme == .dark)
         let theme = WidgetTheme(look: style.look, hue: m3.primary, isLight: scheme == .light,
                                 font: style.font.design, hasBackdrop: shown != nil, m3: m3)
-        let hue = m3.primary
-        content
-            .frame(width: max(0, size.width - 2 * LookTokens.padding), height: max(0, size.height - 2 * LookTokens.padding),
-                   alignment: .topLeading)
-            .clipped()
-            .padding(LookTokens.padding)
-            .frame(width: size.width, height: size.height)
-            .environment(\.widgetTheme, theme)
-            .tint(theme.ink)
-            .onPreferenceChange(WidgetBackdropKey.self) { backdrop = $0 }
-            .background {
-                if let shown {
-                    BackdropView(backdrop: shown, look: style.look)
-                } else {
-                    M3Surface(look: style.look, scheme: m3, shape: shape)
+        let inner = CGSize(width: max(0, size.width - 2 * LookTokens.padding),
+                           height: max(0, size.height - bandHeight - 2 * LookTokens.padding))
+        VStack(spacing: 0) {
+            Color.clear.frame(height: bandHeight)
+            content
+                .frame(width: inner.width, height: inner.height, alignment: .topLeading)
+                .clipped()
+                .padding(LookTokens.padding)
+        }
+        .frame(width: size.width, height: size.height)
+        .environment(\.widgetTheme, theme)
+        .environment(\.cardHasBand, showBand)
+        .tint(theme.ink)
+        .onPreferenceChange(WidgetBackdropKey.self) { backdrop = $0 }
+        .overlayPreferenceValue(BandInfoKey.self) { info in
+            if showBand {
+                VStack(spacing: 0) {
+                    CardBand(kind: widget.kind, color: bandColor, height: bandHeight, info: info, theme: theme)
+                    Spacer(minLength: 0)
                 }
             }
-            .clipShape(shape)
-            .overlay { if style.look == .neon { shape.strokeBorder(hue.opacity(0.9), lineWidth: 1.3) } }
-            .shadow(color: style.look == .neon ? hue.opacity(0.45) : tokens.shadowColor,
-                    radius: tokens.shadowRadius, y: tokens.shadowY)
-            .environment(\.colorScheme, scheme)
+        }
+        .background {
+            if let shown {
+                BackdropView(backdrop: shown, look: style.look)
+            } else {
+                shape.fill(bodyFill)
+            }
+        }
+        .clipShape(shape)
+        .shadow(color: .black.opacity(palette.isDark ? 0.35 : 0.12), radius: palette.isDark ? 18 : 10, y: 4)
+        .environment(\.colorScheme, scheme)
+    }
+}
+
+extension WidgetCard {
+    /// Material roles seeded by the band, with surfaces matched to the card's body.
+    static func scheme(band: Color, body: Color, dark: Bool) -> MaterialScheme {
+        var m3 = MaterialScheme(seed: band, dark: dark)
+        m3.surfaceContainer = body
+        m3.surfaceContainerHigh = body.mixed(with: m3.onSurface, by: 0.07)
+        m3.surfaceContainerHighest = body.mixed(with: m3.onSurface, by: 0.13)
+        return m3
     }
 }
 

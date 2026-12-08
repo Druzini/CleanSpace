@@ -371,6 +371,7 @@ struct SystemContent: View {
     let size: WidgetSize
     var shows = SystemShows()
     @Environment(\.widgetTheme) private var theme
+    @Environment(\.cardHasBand) private var hasBand
 
     private var isWide: Bool { size.w >= 4 }
     private var isTall: Bool { size.h >= 4 }
@@ -430,7 +431,8 @@ struct SystemContent: View {
 
     /// Small: up to four wavy rings, each on its own tile of a connected grid.
     private var rings: some View {
-        let items = Array(readings.prefix(4))
+        // Under a card band a small widget has room for one row of rings.
+        let items = Array(readings.prefix(hasBand && size.h <= 2 ? 2 : 4))
         return Group {
             if items.isEmpty, shows.network {
                 networkBlock(graph: true)
@@ -585,11 +587,17 @@ struct SystemContent: View {
         return list
     }
 
+    /// As many rows as fit the height, from the top.
     private func barRows(compact: Bool) -> some View {
-        let items = barItems
-        return VStack(alignment: .leading, spacing: 2) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
-                bar(item, compact: compact).m3Row(first: i == 0, last: i == items.count - 1)
+        let all = barItems
+        return ViewThatFits(in: .vertical) {
+            ForEach((1...max(1, all.count)).reversed(), id: \.self) { n in
+                let items = Array(all.prefix(n))
+                VStack(alignment: .leading, spacing: 2) {
+                    ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                        bar(item, compact: compact).m3Row(first: i == 0, last: i == items.count - 1)
+                    }
+                }
             }
         }
     }

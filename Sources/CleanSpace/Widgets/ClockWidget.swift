@@ -88,6 +88,7 @@ struct ClockContent: View {
     var seconds = false
     var greeting = true
     @Environment(\.widgetTheme) private var theme
+    @Environment(\.cardHasBand) private var hasBand
 
     private var isWide: Bool { size.w >= 4 }
 
@@ -125,7 +126,7 @@ struct ClockContent: View {
                 }
             }
         }
-        .font(theme.type.display(title == nil ? 58 : 44, .bold))
+        .font(theme.type.display(hasBand ? (title == nil ? 44 : 34) : (title == nil ? 58 : 44), .bold))
         .neonGlow(theme.m3.primary, radius: 6)
         .lineLimit(1).minimumScaleFactor(0.5)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -134,6 +135,16 @@ struct ClockContent: View {
     // Medium and Wide: the time on one line, the date as a chip, a greeting.
     private var details: some View {
         VStack(alignment: .leading, spacing: 6) {
+            if hasBand {
+                // On the band: the city (or the date) as the band's chip.
+                M3Header(title: title ?? "Clock", symbol: "clock") {
+                    if title != nil {
+                        M3Chip(text: ClockZone.offset(of: zone, at: date), tonal: true)
+                    } else {
+                        M3Chip(text: format("EEE d MMM"), tonal: true)
+                    }
+                }
+            } else {
             HStack(spacing: 6) {
                 if let title {
                     M3Chip(text: title)
@@ -144,6 +155,7 @@ struct ClockContent: View {
                 }
             }
             .lineLimit(1)
+            }
             Spacer(minLength: 0)
             digits
             if isWide && greeting {
@@ -172,7 +184,7 @@ struct ClockContent: View {
             }
             .padding(.leading, 6)
         }
-        .font(theme.type.display(isWide ? 62 : 48, .bold))
+        .font(theme.type.display(hasBand ? 52 : (isWide ? 62 : 48), .bold))
         .neonGlow(theme.m3.primary, radius: 6)
         .lineLimit(1)
         .minimumScaleFactor(0.5)

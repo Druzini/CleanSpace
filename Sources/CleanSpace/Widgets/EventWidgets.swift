@@ -282,6 +282,7 @@ struct CalendarContent: View {
     var showGoogleHint = false
     var requestAccess: () -> Void = {}
     @Environment(\.widgetTheme) private var theme
+    @Environment(\.cardHasBand) private var hasBand
 
     private var isSmall: Bool { size.w < 4 }
     private var isLarge: Bool { size.h >= 4 }
@@ -306,7 +307,16 @@ struct CalendarContent: View {
     }
 
     // Header: today's number in a scalloped cookie, the weekday and month beside it.
-    private func dateHeader(stacked: Bool = false) -> some View {
+    @ViewBuilder private func dateHeader(stacked: Bool = false) -> some View {
+        if hasBand {
+            // The date rides on the card's band, so the body is all events.
+            M3Header(title: isSmall ? now.formatted(.dateTime.weekday(.abbreviated).day()) : now.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)), symbol: "calendar")
+        } else {
+            cookieDate(stacked: stacked)
+        }
+    }
+
+    private func cookieDate(stacked: Bool) -> some View {
         let number = Text(now, format: .dateTime.day())
             .font(theme.type.display(26, .bold))
             .foregroundStyle(theme.m3.onPrimary)
@@ -353,6 +363,11 @@ struct CalendarContent: View {
                 list(agenda, limit: 3)
                     .frame(maxWidth: .infinity, alignment: .topLeading)
                 MonthGrid(now: now).frame(width: 158)
+            }
+        } else if hasBand {
+            VStack(alignment: .leading, spacing: 0) {
+                dateHeader()
+                list(agenda, limit: 3)
             }
         } else {
             HStack(alignment: .top, spacing: 14) {

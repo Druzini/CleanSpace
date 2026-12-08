@@ -146,8 +146,19 @@ struct M3Header<Trailing: View>: View {
     let symbol: String
     @ViewBuilder var trailing: Trailing
     @Environment(\.widgetTheme) private var theme
+    @Environment(\.cardHasBand) private var hasBand
 
     var body: some View {
+        if hasBand {
+            // The card's band shows the title and this header's trailing content.
+            Color.clear.frame(height: 0)
+                .preference(key: BandInfoKey.self, value: BandInfo(title: title, trailing: AnyView(trailing)))
+        } else {
+            row
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 8) {
             Image(systemName: symbol)
                 .font(.system(size: 12, weight: .bold))
