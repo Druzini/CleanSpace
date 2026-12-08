@@ -81,9 +81,17 @@ struct GamesContent: View {
                 }
             } else if isSmall {
                 featured(games[0], compact: true)
+            } else if size.h < 4 {
+                // Short: the last game on a row of its own, the rest beside it.
+                HStack(alignment: .top, spacing: 14) {
+                    featuredRow(games[0]).frame(width: 196, alignment: .leading)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], alignment: .leading, spacing: 10) {
+                        ForEach(games.dropFirst()) { tile($0) }
+                    }
+                }
             } else {
                 HStack(alignment: .top, spacing: 14) {
-                    featured(games[0], compact: false).frame(width: size.h >= 4 ? 150 : 128)
+                    featured(games[0], compact: false).frame(width: 150)
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 64), spacing: 8)], alignment: .leading, spacing: 10) {
                         ForEach(games.dropFirst()) { tile($0) }
                     }
@@ -103,17 +111,36 @@ struct GamesContent: View {
             Text(game.name).font(.callout.weight(.bold)).lineLimit(1)
             Text(playedText(game)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
             Spacer(minLength: 0)
-            Button { open(game) } label: {
-                Label(played[game.path] == nil ? "Play" : "Continue", systemImage: "play.fill")
-                    .font(.caption.weight(.bold))
-                    .padding(.horizontal, 12).padding(.vertical, 5)
-                    .foregroundStyle(.white)
-                    .background(theme.hue.gradient, in: Capsule())
-                    .neonGlow(radius: 6)
-            }
-            .buttonStyle(.plain)
+            playButton(game)
         }
         .contextMenu { pinButton(game) }
+    }
+
+    /// Icon beside the name, for widgets two cells tall.
+    private func featuredRow(_ game: AppEntry) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: game.path))
+                .resizable().interpolation(.high).frame(width: 52, height: 52)
+                .shadow(color: theme.hue.opacity(0.5), radius: 10)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(game.name).font(.callout.weight(.bold)).lineLimit(1)
+                Text(playedText(game)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                playButton(game)
+            }
+        }
+        .contextMenu { pinButton(game) }
+    }
+
+    private func playButton(_ game: AppEntry) -> some View {
+        Button { open(game) } label: {
+            Label(played[game.path] == nil ? "Play" : "Continue", systemImage: "play.fill")
+                .font(.caption.weight(.bold))
+                .padding(.horizontal, 12).padding(.vertical, 5)
+                .foregroundStyle(.white)
+                .background(theme.hue.gradient, in: Capsule())
+                .neonGlow(radius: 6)
+        }
+        .buttonStyle(.plain)
     }
 
     private func tile(_ game: AppEntry) -> some View {

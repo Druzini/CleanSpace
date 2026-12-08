@@ -94,7 +94,10 @@ enum WebMedia {
         let title = raw.trimmingCharacters(in: .whitespaces)
         if host.hasSuffix("open.spotify.com") {
             let parts = title.components(separatedBy: " • ")
-            guard parts.count >= 2, !parts[0].isEmpty else { return nil }
+            // Paused, the tab shows the site's own title: keep it, so Play is one click away.
+            guard parts.count >= 2, !parts[0].isEmpty else {
+                return MediaTrack(source: .web(.spotify, browser: browser), title: "", artist: "", isPlaying: false)
+            }
             return MediaTrack(source: .web(.spotify, browser: browser), title: parts[0],
                               artist: parts[1...].joined(separator: ", "), isPlaying: true)
         }
@@ -182,6 +185,7 @@ final class NowPlaying: ObservableObject {
 
     func attach() {
         viewers += 1
+        Log.media.notice("now playing: widget on screen (\(self.viewers, privacy: .public))")
         guard timer == nil else { return }
         refresh()
         timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
@@ -225,6 +229,10 @@ final class NowPlaying: ObservableObject {
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     self.busy = false
+                    if picked?.key != self.track?.key || picked?.isPlaying != self.track?.isPlaying {
+                        // Where it came from is logged; the song itself stays private.
+                        Log.media.notice("now playing: \(picked?.source.label ?? "nothing", privacy: .public) playing=\(String(describing: picked?.isPlaying), privacy: .public) title=\(picked?.title ?? "", privacy: .private) [checked \(browsers.count, privacy: .public) browsers, denied=\(denied ?? "-", privacy: .public)]")
+                    }
                     if picked != self.track { self.track = picked }
                     self.needsPermission = picked == nil ? denied : nil
                     if let picked { ArtworkStore.shared.load(for: picked) }
@@ -324,17 +332,24 @@ enum PlayerScript {
         let script = """
         if application id "\(browser.id)" is not running then return ""
         set out to ""
+        -- Inside the browser's tell block "tab" means a browser tab, so name the separator first.
+        set sep to character id 9
         tell application id "\(browser.id)"
             repeat with w in windows
                 repeat with t in tabs of w
-                    set out to out & (URL of t) & tab & (\(title) of t) & linefeed
+                    set out to out & (URL of t) & sep & (\(title) of t) & linefeed
                 end repeat
             end repeat
         end tell
         return out
         """
-        guard let output = execute(script).0 else { return [] }
-        return output.split(separator: "\n").compactMap { line in
+        let (result, code) = execute(script)
+        guard let output = result else {
+            Log.media.notice("tabs: \(browser.name, privacy: .public) gave nothing (error \(code ?? 0, privacy: .public))")
+            return []
+        }
+        let lines = output.split(separator: "\n")
+        return lines.compactMap { line in
             let parts = line.split(separator: "\t", maxSplits: 1).map(String.init)
             guard parts.count == 2 else { return nil }
             return WebMedia.parse(url: parts[0], title: parts[1], browser: browser.name)
@@ -619,9 +634,11 @@ struct NowPlayingContent: View {
 
     private func titles(compact: Bool) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(track.title).font(compact ? .callout.weight(.bold) : .headline).lineLimit(compact ? 1 : 2)
+            Text(track.title.isEmpty ? "Paused" : track.title).font(compact ? .callout.weight(.bold) : .headline).lineLimit(compact ? 1 : 2)
                 .neonGlow(.white, radius: 3)
-            if !track.artist.isEmpty {
+            if track.title.isEmpty {
+                Text("Press play to carry on").font(compact ? .caption : .subheadline).foregroundStyle(.secondary).lineLimit(1)
+            } else if !track.artist.isEmpty {
                 Text(track.artist).font(compact ? .caption : .subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
         }

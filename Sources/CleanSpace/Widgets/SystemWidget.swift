@@ -43,7 +43,7 @@ struct BatteryState: Equatable {
 
     /// "2:05 left", "Full in 0:40", "Charged", "On power".
     var line: String {
-        if charging {
+        if charging && percent < 100 {
             return minutesLeft.map { "Full in \(SystemFormat.duration(minutes: $0))" } ?? "Charging"
         }
         if onPower { return percent >= 95 ? "Charged" : "On power" }
@@ -111,6 +111,11 @@ enum SystemFormat {
         return "\(usedText) of \(Int(t.rounded())) GB"
     }
 
+    /// Small shares keep a decimal, so an idle app reads "0.3%" rather than "0%".
+    static func share(_ fraction: Double) -> String {
+        fraction < 0.01 ? String(format: "%.1f%%", max(fraction, 0) * 100) : percent(fraction)
+    }
+
     static func percent(_ fraction: Double) -> String { "\(Int((min(max(fraction, 0), 1) * 100).rounded()))%" }
 
     /// The outermost .app around an executable, so helpers count toward their app:
@@ -130,7 +135,7 @@ enum TopApps {
         return current.compactMap { path, time -> (String, Double)? in
             guard let before = previous[path], time > before else { return nil }
             let share = (time - before) / interval / Double(cores)
-            return share >= 0.005 ? (path, min(share, 1)) : nil
+            return share >= 0.0005 ? (path, min(share, 1)) : nil
         }
         .sorted { $0.1 > $1.1 }
         .prefix(limit)
@@ -510,6 +515,8 @@ struct SystemContent: View {
         let value: Double
         let detail: String
         let tint: Color
+        /// What's shown when the full detail doesn't fit.
+        var short: String? = nil
     }
 
     private var barItems: [BarItem] {
@@ -525,7 +532,7 @@ struct SystemContent: View {
         }
         if shows.battery, let b = snapshot.battery {
             list.append(.init(title: b.charging ? "Battery ⚡︎" : "Battery", value: Double(b.percent) / 100,
-                              detail: "\(b.percent)% · \(b.line)", tint: batteryTint(b)))
+                              detail: "\(b.percent)% · \(b.line)", tint: batteryTint(b), short: "\(b.percent)%"))
         }
         return list
     }
@@ -541,7 +548,11 @@ struct SystemContent: View {
             HStack(spacing: 4) {
                 Text(item.title).font(.caption.weight(.semibold))
                 Spacer(minLength: 4)
-                Text(item.detail).font(.caption2).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
+                ViewThatFits(in: .horizontal) {
+                    Text(item.detail)
+                    if let short = item.short { Text(short) }
+                }
+                .font(.caption2).monospacedDigit().foregroundStyle(.secondary).lineLimit(1)
             }
             Capsule().fill(item.tint.opacity(0.18)).frame(height: 5)
                 .overlay(alignment: .leading) {
@@ -593,7 +604,10 @@ struct SystemContent: View {
 
     /// The busiest apps, as many as fit the room left.
     @ViewBuilder private var topApps: some View {
-        if !snapshot.topApps.isEmpty {
+        if snapshot.topApps.isEmpty {
+            Label("Nothing busy right now", systemImage: "leaf")
+                .font(.caption).foregroundStyle(.secondary)
+        } else {
             ViewThatFits(in: .vertical) {
                 ForEach((1...snapshot.topApps.count).reversed(), id: \.self) { count in
                     VStack(alignment: .leading, spacing: 5) {
@@ -604,7 +618,7 @@ struct SystemContent: View {
                                     .resizable().frame(width: 16, height: 16)
                                 Text(app.name).font(.caption).lineLimit(1)
                                 Spacer(minLength: 4)
-                                Text(SystemFormat.percent(app.cpu)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                                Text(SystemFormat.share(app.cpu)).font(.caption).monospacedDigit().foregroundStyle(.secondary)
                             }
                         }
                     }

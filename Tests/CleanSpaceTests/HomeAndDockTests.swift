@@ -235,7 +235,9 @@ struct CalendarTests {
         #expect(t?.isPlaying == true)
         #expect(t?.source == .web(.spotify, browser: "Chrome"))
         // Paused: the tab goes back to the site's own title.
-        #expect(WebMedia.parse(url: "https://open.spotify.com/", title: "Spotify – Web Player: Music for everyone", browser: "Chrome") == nil)
+        let paused = WebMedia.parse(url: "https://open.spotify.com/", title: "Spotify – Web Player: Music for everyone", browser: "Chrome")
+        #expect(paused?.isPlaying == false)
+        #expect(paused?.title == "")
     }
 
     @Test func otherWebPlayers() {
