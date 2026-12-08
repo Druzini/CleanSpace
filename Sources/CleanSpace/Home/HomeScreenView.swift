@@ -457,6 +457,7 @@ private struct WidgetConfigView: View {
                     Picker("Text size", selection: home.binding(widget.id, "fontSize", default: "14")) {
                         ForEach(["12", "14", "17", "22", "28"], id: \.self) { Text($0).tag($0) }
                     }
+                    Toggle("Handwriting", isOn: home.boolBinding(widget.id, "hand", default: false))
                 case .todo:
                     Toggle("Hide completed", isOn: home.boolBinding(widget.id, "hideDone", default: false))
                     TextField("Title", text: home.binding(widget.id, "title"), prompt: Text("To-Do"))

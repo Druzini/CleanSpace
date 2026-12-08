@@ -22,6 +22,7 @@ struct ReminderRow: Identifiable, Hashable {
     let id: String
     let title: String
     let due: Date?
+    var hasTime = true
     let color: Color
 }
 
@@ -175,9 +176,17 @@ final class EventService: ObservableObject {
         let predicate = store.predicateForIncompleteReminders(withDueDateStarting: nil, ending: nil, calendars: nil)
         store.fetchReminders(matching: predicate) { [weak self] items in
             let rows = (items ?? [])
-                .sorted { ($0.dueDateComponents?.date ?? .distantFuture) < ($1.dueDateComponents?.date ?? .distantFuture) }
-                .map { ReminderRow(id: $0.calendarItemIdentifier, title: $0.title ?? "",
-                                   due: $0.dueDateComponents?.date, color: Color(nsColor: $0.calendar.color)) }
+                .sorted { a, b in
+                    func due(_ r: EKReminder) -> Date { r.dueDateComponents.flatMap { $0.date ?? Calendar.current.date(from: $0) } ?? .distantFuture }
+                    return due(a) < due(b)
+                }
+                .map { item -> ReminderRow in
+                    // Components often come without a calendar, so `.date` alone can be nil.
+                    let parts = item.dueDateComponents
+                    let due = parts.flatMap { $0.date ?? Calendar.current.date(from: $0) }
+                    return ReminderRow(id: item.calendarItemIdentifier, title: item.title ?? "", due: due,
+                                       hasTime: parts?.hour != nil, color: Color(nsColor: item.calendar.color))
+                }
             Task { @MainActor in self?.reminders = rows }
         }
     }
@@ -586,70 +595,3 @@ private struct EventLine: View {
     }
 }
 
-// MARK: - Reminders
-
-struct RemindersWidget: View {
-    let widget: WidgetInstance
-    @ObservedObject private var service = EventService.shared
-    @State private var newTitle = ""
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            WidgetHeader(title: "Reminders", systemImage: "checklist") {
-                if service.hasReminders { Text("\(service.reminders.count)").font(.headline) }
-            }
-            if !service.hasReminders {
-                AccessPrompt(text: "See and complete your reminders.",
-                             denied: EventAccess(service.reminderAccess) == .denied) { Task { await service.requestReminders() } }
-            } else {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 6) {
-                        ForEach(service.reminders) { reminder in
-                            HStack(alignment: .top, spacing: 8) {
-                                Button { service.complete(reminder.id) } label: {
-                                    Image(systemName: "circle").foregroundStyle(reminder.color)
-                                }
-                                .buttonStyle(.plain)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(reminder.title).font(.callout)
-                                    if let due = reminder.due {
-                                        Text(due, format: .relative(presentation: .named))
-                                            .font(.caption)
-                                            .foregroundStyle(due < .now ? .red : .secondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .scrollIndicators(.never)
-                if widget.bool("add", true) {
-                    TextField("New reminder", text: $newTitle)
-                        .textFieldStyle(.plain)
-                        .onSubmit { service.addReminder(newTitle); newTitle = "" }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .task {
-            service.refreshStatus()
-            service.refreshReminders()
-        }
-    }
-}
-
-struct AccessPrompt: View {
-    let text: String
-    var denied = false
-    var settingsPane = "Privacy_Reminders"
-    let request: () -> Void
-    var body: some View {
-        if denied {
-            WidgetEmptyState(symbol: "lock", title: "Access is off in System Settings.",
-                             actionTitle: "Open Settings") { EventService.openPrivacySettings(settingsPane) }
-        } else {
-            WidgetEmptyState(symbol: "lock", title: text, actionTitle: "Allow Access…", action: request)
-        }
-    }
-}

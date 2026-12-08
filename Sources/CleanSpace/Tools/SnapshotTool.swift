@@ -259,10 +259,26 @@ enum SnapshotTool {
                                 card(.pomodoro, .small, AnyView(PomodoroContent(phase: .idle, remaining: 25 * 60, progress: 0,
                                                                                 isRunning: false, sessions: 0, size: .small)))
                             }
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.notes, .medium, AnyView(NoteContent(text: .constant("Call the dentist\nBuy oat milk, coffee\nIdeas for the launch video"),
+                                                                          size: .medium, handwritten: true)))
+                                card(.todo, .medium, AnyView(TodoContent(title: "Today", items: [
+                                    TodoItem(title: "Finish the widgets"), TodoItem(title: "Reply to Noa"),
+                                    TodoItem(title: "Gym", done: true)])))
+                                card(.reminders, .medium, AnyView(VStack(alignment: .leading, spacing: 9) {
+                                    WidgetHeader(title: "Reminders", systemImage: "list.bullet.circle.fill")
+                                    RemindersList(reminders: [
+                                        ReminderRow(id: "1", title: "Pay rent", due: now.addingTimeInterval(-86_400 * 2), hasTime: false, color: .orange),
+                                        ReminderRow(id: "2", title: "Pick up the package", due: now.addingTimeInterval(3600), color: .blue),
+                                        ReminderRow(id: "3", title: "Book flights", due: nil, color: .purple)], now: now)
+                                }))
+                                card(.games, .medium, AnyView(GamesContent(games: Array(AppCatalog.scan().filter(GameDetector.isGame).prefix(6)),
+                                                                           size: .medium)))
+                            }
                         }
                         .padding(24)
                     }.injecting(state)
-                    if let rep = render(sheet, size: CGSize(width: 1500, height: 640), wait: 0.4) {
+                    if let rep = render(sheet, size: CGSize(width: 1540, height: 920), wait: 0.4) {
                         write(rep, to: options.out.appendingPathComponent("widgets-\(style.id).png"))
                         print("✓ widgets-\(style.id)")
                     }

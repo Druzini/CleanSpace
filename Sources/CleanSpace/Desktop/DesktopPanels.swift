@@ -17,11 +17,13 @@ struct WorkspacesPanel: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 10)], spacing: 10) {
                     ForEach(store.workspaces) { workspace in
                         Button { WorkspaceLauncher.activate(workspace) } label: {
+                            // A tile filled with the workspace's own color, white type on top.
+                            let color = workspace.color.swiftUI
                             VStack(alignment: .leading, spacing: 6) {
                                 Image(systemName: workspace.symbol)
-                                    .font(.title2)
-                                    .foregroundStyle(workspace.color.swiftUI)
-                                Text(workspace.name).font(.subheadline.weight(.semibold))
+                                    .font(.title2.weight(.semibold))
+                                Spacer(minLength: 0)
+                                Text(workspace.name).font(.subheadline.weight(.bold)).lineLimit(1)
                                 HStack(spacing: 4) {
                                     Text("\(workspace.apps.count) apps")
                                     if !workspace.windows.isEmpty {
@@ -29,11 +31,16 @@ struct WorkspacesPanel: View {
                                             .help("\(workspace.windows.count) saved windows")
                                     }
                                 }
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).opacity(0.85)
                             }
+                            .foregroundStyle(.white)
                             .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
+                            .frame(maxWidth: .infinity, minHeight: 92, alignment: .leading)
+                            .background(LinearGradient(colors: [color, color.mixed(with: .black, by: 0.35)],
+                                                       startPoint: .topLeading, endPoint: .bottomTrailing),
+                                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .shadow(color: color.opacity(0.35), radius: 6, y: 3)
+                            .neonGlow(color, radius: 5)
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
@@ -67,7 +74,8 @@ struct RecentsPanel: View {
                 HStack(spacing: 10) {
                     ForEach(recents.apps.prefix(7)) { app in
                         Button { NSWorkspace.shared.openApplication(at: app.url, configuration: .init()) } label: {
-                            Image(nsImage: app.icon).resizable().frame(width: 40, height: 40)
+                            Image(nsImage: app.icon).resizable().interpolation(.high).frame(width: 40, height: 40)
+                                .shadow(color: .black.opacity(0.18), radius: 3, y: 2)
                         }
                         .buttonStyle(.plain)
                         .help(app.name)
@@ -124,6 +132,7 @@ struct InboxPanel: View {
 struct FileRow: View {
     let item: FileItem
     var showSource = false
+    @State private var hovering = false
 
     var body: some View {
         HStack(spacing: 10) {
@@ -136,7 +145,10 @@ struct FileRow: View {
             }
             Spacer(minLength: 0)
         }
+        .padding(.horizontal, 6).padding(.vertical, 3)
+        .background(.primary.opacity(hovering ? 0.08 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contentShape(Rectangle())
+        .onHover { hovering = $0 }
         .onTapGesture(count: 2) { NSWorkspace.shared.open(item.url) }
         .contextMenu {
             Button("Open") { NSWorkspace.shared.open(item.url) }

@@ -296,3 +296,32 @@ struct CalendarTests {
         #expect(ClockZone.title(id: "", label: "Home") == "Home")
     }
 }
+
+@Suite struct ListAndGamesTests {
+    @Test func dueDatesReadNaturally() {
+        let cal = Calendar.current
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 8, hour: 12))!
+        #expect(DueText.describe(nil, now: now).urgency == .none)
+        #expect(DueText.describe(now.addingTimeInterval(-86_400 * 3), hasTime: false, now: now).text == "Overdue · 3 days")
+        #expect(DueText.describe(now.addingTimeInterval(-3600), now: now).urgency == .overdue)
+        #expect(DueText.describe(now.addingTimeInterval(3600), now: now).text.hasPrefix("Today"))
+        #expect(DueText.describe(cal.startOfDay(for: now), hasTime: false, now: now).text == "Today")
+        #expect(DueText.describe(now.addingTimeInterval(86_400), hasTime: false, now: now).text == "Tomorrow")
+    }
+
+    @Test func todosKeepOpenFirst() {
+        let a = TodoItem(title: "a", done: true), b = TodoItem(title: "b"), c = TodoItem(title: "c")
+        #expect(TodoList.ordered([a, b, c], hideDone: false).map(\.title) == ["b", "c", "a"])
+        #expect(TodoList.ordered([a, b, c], hideDone: true).map(\.title) == ["b", "c"])
+        #expect(TodoList.decode(TodoList.encode([a, b])) == [a, b])
+        #expect(TodoList.decode(nil).isEmpty)
+    }
+
+    @Test func lastPlayedGameComesFirst() {
+        let a = AppEntry(path: "/A.app", name: "Alpha", category: "Games")
+        let b = AppEntry(path: "/B.app", name: "Beta", category: "Games")
+        let c = AppEntry(path: "/C.app", name: "Charlie", category: "Games")
+        let played = ["/C.app": Date(), "/B.app": Date().addingTimeInterval(-100)]
+        #expect(GameDetector.ordered([a, b, c], played: played).map(\.name) == ["Charlie", "Beta", "Alpha"])
+    }
+}
