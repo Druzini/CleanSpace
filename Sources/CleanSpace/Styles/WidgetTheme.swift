@@ -1,4 +1,5 @@
 import AppKit
+import CoreImage
 import SwiftUI
 
 // MARK: - Signature colors
@@ -107,8 +108,21 @@ struct WidgetBackdrop: Equatable {
     static func == (a: WidgetBackdrop, b: WidgetBackdrop) -> Bool { a.id == b.id }
 
     static func gradient(_ id: String, _ colors: [Color]) -> WidgetBackdrop { .init(id: id, colors: colors) }
+    /// A cover shrunk to a few pixels: stretched back up it becomes a soft color
+    /// field with the cover's colors, and none of its shapes or text.
     static func picture(_ id: String, _ image: NSImage, tint: Color) -> WidgetBackdrop {
-        .init(id: id, colors: [tint], image: image)
+        .init(id: id, colors: [tint], image: tiny(image))
+    }
+
+    private static func tiny(_ image: NSImage) -> NSImage {
+        let side: CGFloat = 64
+        guard let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return image }
+        let input = CIImage(cgImage: cg)
+        let scaled = input.transformed(by: CGAffineTransform(scaleX: side / input.extent.width, y: side / input.extent.height))
+        let blurred = scaled.clampedToExtent().applyingGaussianBlur(sigma: 14)
+            .cropped(to: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let out = CIContext().createCGImage(blurred, from: blurred.extent) else { return image }
+        return NSImage(cgImage: out, size: NSSize(width: side, height: side))
     }
 }
 
@@ -128,8 +142,7 @@ struct BackdropView: View {
             if let image = backdrop.image {
                 // Album art: blown up and blurred into a color field.
                 (backdrop.colors.first ?? .black)
-                Image(nsImage: image).resizable().scaledToFill()
-                    .blur(radius: 38, opaque: true).saturation(1.3).opacity(0.85)
+                Image(nsImage: image).resizable().interpolation(.high).saturation(1.25)
             } else {
                 LinearGradient(colors: backdrop.colors, startPoint: .top, endPoint: .bottom)
             }

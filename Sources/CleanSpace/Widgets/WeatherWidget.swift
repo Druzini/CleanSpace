@@ -327,6 +327,37 @@ enum WeatherCode {
     }
 }
 
+/// The sky behind the Weather widget: what it looks like outside right now.
+enum WeatherSky: String {
+    case clearDay, clearNight, cloudyDay, cloudyNight, rain, storm, snow, fog
+
+    init(code: Int, isDay: Bool) {
+        switch code {
+        case 0, 1, 2: self = isDay ? .clearDay : .clearNight
+        case 3: self = isDay ? .cloudyDay : .cloudyNight
+        case 45, 48: self = .fog
+        case 51...67, 80...82: self = .rain
+        case 71...77, 85, 86: self = .snow
+        case 95...99: self = .storm
+        default: self = isDay ? .cloudyDay : .cloudyNight
+        }
+    }
+
+    var colors: [Color] {
+        func c(_ hex: String) -> Color { Color(hex: hex)! }
+        switch self {
+        case .clearDay: return [c("#2D7FE0"), c("#5FB1F5")]
+        case .clearNight: return [c("#0B1736"), c("#28376B")]
+        case .cloudyDay: return [c("#5B7896"), c("#8EA6BE")]
+        case .cloudyNight: return [c("#1C2533"), c("#3B4758")]
+        case .rain: return [c("#3A4D63"), c("#5F7489")]
+        case .storm: return [c("#231E3D"), c("#4A3F6B")]
+        case .snow: return [c("#6F88A6"), c("#AEBFD3")]
+        case .fog: return [c("#6B7480"), c("#9AA3AD")]
+        }
+    }
+}
+
 /// Colors for a temperature, cold blue to hot red (thresholds in °C).
 enum TemperatureColor {
     static func color(_ value: Double, fahrenheit: Bool) -> Color {
@@ -412,6 +443,7 @@ struct WeatherContent: View {
     let size: WidgetSize
     var stale = false
     var locationHint: (() -> Void)? = nil
+    @Environment(\.widgetTheme) private var theme
 
     private var now: (symbol: String, text: String) { WeatherCode.describe(report.code, isDay: report.isDay) }
 
@@ -426,6 +458,12 @@ struct WeatherContent: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .widgetBackdrop(sky)
+    }
+
+    private var sky: WidgetBackdrop {
+        let sky = WeatherSky(code: report.code, isDay: report.isDay)
+        return .gradient("sky-" + sky.rawValue, sky.colors)
     }
 
     // 2×2: place, temperature, condition, high/low.
@@ -499,8 +537,8 @@ struct WeatherContent: View {
 
     private func temperature(size: CGFloat) -> some View {
         Text("\(Int(report.temperature.rounded()))°")
-            .font(.system(size: size, weight: .light, design: .rounded))
-            .monospacedDigit()
+            .font(theme.hero(size * 1.15, weight: .thin))
+            .neonGlow(.white, radius: 4)
             .lineLimit(1)
             .minimumScaleFactor(0.7)
     }
@@ -529,7 +567,7 @@ struct WeatherContent: View {
                         .font(.system(size: 15))
                         .frame(height: 18)
                     Text(hour.rain >= 30 ? "\(hour.rain)%" : " ")
-                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(.cyan)
+                        .font(.system(size: 9, weight: .semibold)).foregroundStyle(Color(hex: "#7FDBFF")!)
                     Text("\(Int(hour.temperature.rounded()))°").font(.caption.weight(.semibold)).monospacedDigit()
                 }
                 .frame(maxWidth: .infinity)
@@ -551,7 +589,7 @@ struct WeatherContent: View {
                         Image(systemName: WeatherCode.describe(day.code).symbol).symbolRenderingMode(.multicolor)
                             .font(.system(size: 13))
                         if day.rain >= 30 {
-                            Text("\(day.rain)%").font(.system(size: 8, weight: .semibold)).foregroundStyle(.cyan)
+                            Text("\(day.rain)%").font(.system(size: 8, weight: .semibold)).foregroundStyle(Color(hex: "#7FDBFF")!)
                         }
                     }
                     .frame(width: 26)

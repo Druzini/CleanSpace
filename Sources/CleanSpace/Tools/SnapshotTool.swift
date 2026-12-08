@@ -187,6 +187,43 @@ enum SnapshotTool {
                         print("✓ system")
                     }
                 }
+                // Now Playing: album art in every size, a web player without art, paused, and idle.
+                do {
+                    let cover = NSImage(size: NSSize(width: 300, height: 300), flipped: false) { rect in
+                        NSGradient(colors: [NSColor(red: 0.95, green: 0.35, blue: 0.55, alpha: 1),
+                                            NSColor(red: 0.35, green: 0.2, blue: 0.75, alpha: 1)])?.draw(in: rect, angle: -60)
+                        NSColor(white: 1, alpha: 0.85).setFill()
+                        NSBezierPath(ovalIn: rect.insetBy(dx: 105, dy: 105)).fill()
+                        return true
+                    }
+                    let pink = Color(red: 0.65, green: 0.27, blue: 0.65)
+                    let web = MediaTrack(source: .web(.spotify, browser: "Chrome"), title: "Blinding Lights", artist: "The Weeknd", isPlaying: true)
+                    let card = { (size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: .nowPlaying, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: state.styles.active)
+                        HStack(alignment: .top, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.small, AnyView(NowPlayingContent(track: .sample(), size: .small, artwork: cover, color: pink)))
+                                card(.small, AnyView(NowPlayingIdle(size: .small)))
+                            }
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.medium, AnyView(NowPlayingContent(track: .sample(playing: false), size: .medium, artwork: cover, color: pink)))
+                                card(.medium, AnyView(NowPlayingContent(track: web, size: .medium)))
+                            }
+                            card(.large, AnyView(NowPlayingContent(track: .sample(), size: .large, artwork: cover, color: pink)))
+                            card(.large, AnyView(NowPlayingIdle(size: .large)))
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1640, height: 600), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("nowplaying.png"))
+                        print("✓ nowplaying")
+                    }
+                }
                 // App menu strip beside the Dock: menu titles, then "File" opened inside the strip.
                 let titles = ["File", "Edit", "View", "History", "Bookmarks", "Profiles", "Tab", "Window", "Help"]
                     .enumerated().map { AppMenuItem(id: $0.offset, title: $0.element, hasSubmenu: true) }

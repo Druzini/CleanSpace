@@ -226,3 +226,47 @@ struct CalendarTests {
         #expect(history.last == 99)
     }
 }
+
+@Suite struct NowPlayingTests {
+    @Test func spotifyWebSaysWhatIsPlaying() {
+        let t = WebMedia.parse(url: "https://open.spotify.com/playlist/37i9", title: "Blinding Lights • The Weeknd", browser: "Chrome")
+        #expect(t?.title == "Blinding Lights")
+        #expect(t?.artist == "The Weeknd")
+        #expect(t?.isPlaying == true)
+        #expect(t?.source == .web(.spotify, browser: "Chrome"))
+        // Paused: the tab goes back to the site's own title.
+        #expect(WebMedia.parse(url: "https://open.spotify.com/", title: "Spotify – Web Player: Music for everyone", browser: "Chrome") == nil)
+    }
+
+    @Test func otherWebPlayers() {
+        let yt = WebMedia.parse(url: "https://www.youtube.com/watch?v=abc", title: "(3) Lo-fi beats to study to - YouTube", browser: "Safari")
+        #expect(yt?.title == "Lo-fi beats to study to")
+        #expect(yt?.isPlaying == nil)
+        #expect(WebMedia.parse(url: "https://www.youtube.com/", title: "YouTube", browser: "Chrome") == nil)
+        let sc = WebMedia.parse(url: "https://soundcloud.com/x/y", title: "▶ Ocean Eyes by Billie Eilish", browser: "Chrome")
+        #expect(sc?.title == "Ocean Eyes")
+        #expect(sc?.artist == "Billie Eilish")
+        #expect(WebMedia.parse(url: "https://soundcloud.com/x/y", title: "Ocean Eyes by Billie Eilish", browser: "Chrome") == nil)
+        #expect(WebMedia.parse(url: "https://example.com", title: "A • B", browser: "Chrome") == nil)
+    }
+
+    @Test func playingBeatsPausedAndAppsBeatTabs() {
+        let pausedApp = MediaTrack(source: .music, title: "A", artist: "", isPlaying: false)
+        let web = MediaTrack(source: .web(.spotify, browser: "Chrome"), title: "B", artist: "", isPlaying: true)
+        let unknown = MediaTrack(source: .web(.youTube, browser: "Chrome"), title: "C", artist: "")
+        let playingApp = MediaTrack(source: .spotify, title: "D", artist: "", isPlaying: true)
+        #expect(MediaPicker.pick([pausedApp, unknown, web])?.title == "B")
+        #expect(MediaPicker.pick([web, playingApp])?.title == "D")
+        #expect(MediaPicker.pick([unknown, pausedApp])?.title == "A")
+        #expect(MediaPicker.pick([]) == nil)
+    }
+
+    @Test func positionMovesOnWhilePlaying() {
+        let start = Date()
+        var t = MediaTrack(source: .spotify, title: "A", artist: "", isPlaying: true, position: 10, duration: 100, readAt: start)
+        #expect(t.position(at: start.addingTimeInterval(5)) == 15)
+        #expect(t.position(at: start.addingTimeInterval(500)) == 100)
+        t.isPlaying = false
+        #expect(t.position(at: start.addingTimeInterval(5)) == 10)
+    }
+}

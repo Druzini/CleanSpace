@@ -365,6 +365,7 @@ struct SystemContent: View {
     let snapshot: SystemSnapshot
     let size: WidgetSize
     var shows = SystemShows()
+    @Environment(\.widgetTheme) private var theme
 
     private var isWide: Bool { size.w >= 4 }
     private var isTall: Bool { size.h >= 4 }
@@ -437,7 +438,8 @@ struct SystemContent: View {
                     .stroke(r.tint, style: StrokeStyle(lineWidth: 5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(.easeOut(duration: 0.6), value: r.value)
-                Text(r.text).font(.system(size: 11, weight: .semibold)).monospacedDigit()
+                    .neonGlow(r.tint, radius: 4)
+                Text(r.text).font(theme.hero(11, weight: .semibold))
                     .minimumScaleFactor(0.7).lineLimit(1)
             }
             .frame(width: 44, height: 44)
@@ -494,7 +496,8 @@ struct SystemContent: View {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
                 Text("CPU").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
-                Text(SystemFormat.percent(snapshot.cpu)).font(Typo.display(graphHeight == nil ? 26 : 20, weight: .regular))
+                Text(SystemFormat.percent(snapshot.cpu)).font(theme.hero(graphHeight == nil ? 30 : 24, weight: .regular))
+                    .neonGlow(.blue, radius: 4)
             }
             Sparkline(values: snapshot.cpuHistory, maxValue: 1, tint: .blue)
                 .frame(height: graphHeight)

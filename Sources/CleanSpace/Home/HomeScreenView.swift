@@ -454,7 +454,9 @@ private struct WidgetConfigView: View {
                     Picker("Break", selection: home.binding(widget.id, "rest", default: "5")) {
                         ForEach(["5", "10", "15"], id: \.self) { Text("\($0) min").tag($0) }
                     }
-                case .workspaces, .recents, .inbox, .nowPlaying, .games:
+                case .nowPlaying:
+                    NowPlayingOptions()
+                case .workspaces, .recents, .inbox, .games:
                     Text("No options yet.").foregroundStyle(.secondary)
                 }
             }

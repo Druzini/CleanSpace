@@ -272,6 +272,7 @@ struct CalendarContent: View {
     var showMonth = false
     var showGoogleHint = false
     var requestAccess: () -> Void = {}
+    @Environment(\.widgetTheme) private var theme
 
     private var isSmall: Bool { size.w < 4 }
     private var isLarge: Bool { size.h >= 4 }
@@ -304,9 +305,10 @@ struct CalendarContent: View {
     private var dateHeader: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: -2) {
-                Text(now, format: .dateTime.weekday(.wide)).font(.caption.weight(.bold)).foregroundStyle(.red)
+                Text(now, format: .dateTime.weekday(.wide)).font(.caption.weight(.bold)).foregroundStyle(theme.ink)
                     .textCase(.uppercase)
-                Text(now, format: .dateTime.day()).font(.system(size: isSmall ? 34 : 30, weight: .regular)).monospacedDigit()
+                Text(now, format: .dateTime.day()).font(theme.hero(isSmall ? 38 : 34, weight: .regular))
+                    .neonGlow(.white, radius: 4)
             }
             Spacer(minLength: 0)
         }
@@ -496,6 +498,7 @@ struct CalendarChoices: View {
 /// Compact month calendar with today highlighted.
 struct MonthGrid: View {
     var now = Date()
+    @Environment(\.widgetTheme) private var theme
 
     var body: some View {
         let cal = Calendar.current
@@ -511,7 +514,7 @@ struct MonthGrid: View {
         let cells = blanks + Array(1...days)
 
         VStack(alignment: .leading, spacing: 4) {
-            Text(today.formatted(.dateTime.month(.wide))).font(.caption.weight(.semibold)).foregroundStyle(.red)
+            Text(today.formatted(.dateTime.month(.wide))).font(.caption.weight(.semibold)).foregroundStyle(theme.ink)
                 .textCase(.uppercase)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7), spacing: 3) {
                 // Header ids are 100+, day ids are the day (or negative for blanks), so the
@@ -525,7 +528,7 @@ struct MonthGrid: View {
                         .font(.system(size: 10, weight: day == todayNumber ? .bold : .regular))
                         .foregroundStyle(day == todayNumber ? Color.white : Color.primary)
                         .frame(width: 17, height: 15)
-                        .background(day == todayNumber ? Color.red : .clear, in: Circle())
+                        .background(day == todayNumber ? theme.hue : .clear, in: Circle())
                 }
             }
         }
