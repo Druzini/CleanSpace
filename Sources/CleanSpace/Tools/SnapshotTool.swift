@@ -258,6 +258,11 @@ enum SnapshotTool {
                         print("✓ mail")
                     }
                 }
+                // Widget remake pilot: Gmail in three structures and two skins.
+                if let rep = render(MailPilotSheet(), size: CGSize(width: 1500, height: 1330), wait: 0.3) {
+                    write(rep, to: options.out.appendingPathComponent("pilot-mail.png"))
+                    print("✓ pilot-mail")
+                }
                 // Every widget in every style, one sheet per style: how each look carries the widgets' colors.
                 let activeBefore = state.styles.activeID
                 for style in state.styles.styles where style.isBuiltIn {
