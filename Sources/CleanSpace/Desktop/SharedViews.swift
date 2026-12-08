@@ -21,12 +21,19 @@ struct WidgetHeader<Accessory: View>: View {
     let systemImage: String
     @ViewBuilder var accessory: Accessory
 
+    @Environment(\.widgetTheme) private var theme
+
     var body: some View {
-        HStack {
-            Label(title, systemImage: systemImage)
+        HStack(spacing: 7) {
+            Image(systemName: systemImage)
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(theme.ink)
+                .neonGlow(radius: 4)
+            Text(title)
                 .font(Typo.header)
                 .foregroundStyle(.secondary)
-            Spacer()
+                .lineLimit(1)
+            Spacer(minLength: 4)
             accessory
         }
     }
@@ -45,12 +52,14 @@ struct WidgetEmptyState: View {
     let title: String
     var actionTitle: String? = nil
     var action: (() -> Void)? = nil
+    @Environment(\.widgetTheme) private var theme
 
     var body: some View {
         VStack(spacing: 6) {
             Image(systemName: symbol)
-                .font(.system(size: 22, weight: .light))
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 24, weight: .regular))
+                .foregroundStyle(theme.ink.opacity(0.85))
+                .neonGlow(radius: 5)
             Text(title)
                 .font(Typo.caption)
                 .foregroundStyle(.secondary)

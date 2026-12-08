@@ -171,23 +171,41 @@ struct WidgetCard<Content: View>: View {
     let size: CGSize
     @ViewBuilder var content: Content
     @EnvironmentObject private var styles: StyleStore
+    @State private var backdrop: WidgetBackdrop?
 
     var body: some View {
         let style = styles.active
         let tokens = LookTokens(style: style)
         let shape = RoundedRectangle(cornerRadius: tokens.cornerRadius, style: .continuous)
+        // The widget's own color, unless the user picked one in Edit Widget.
+        let hue = WidgetTint(rawValue: widget.string("tint"))?.color ?? widget.kind.signature
+        let plain = widget.bool("plain", false)
+        let shown = plain ? nil : backdrop
+        // A picture behind the card always carries white text.
+        let scheme: ColorScheme = shown != nil ? .dark : tokens.scheme
+        let theme = WidgetTheme(look: style.look, hue: hue, isLight: scheme == .light,
+                                font: style.font.design, hasBackdrop: shown != nil)
         content
             .frame(width: max(0, size.width - 2 * LookTokens.padding), height: max(0, size.height - 2 * LookTokens.padding),
                    alignment: .topLeading)
             .clipped()
             .padding(LookTokens.padding)
             .frame(width: size.width, height: size.height)
-            .background { LookSurface(look: style.look, accent: style.accent, shape: shape) }
-            .background((WidgetTint(rawValue: widget.string("tint"))?.color ?? Color.clear).opacity(0.35), in: shape)
+            .environment(\.widgetTheme, theme)
+            .tint(theme.ink)
+            .onPreferenceChange(WidgetBackdropKey.self) { backdrop = $0 }
+            .background {
+                if let shown {
+                    BackdropView(backdrop: shown, look: style.look)
+                } else {
+                    WidgetSurface(look: style.look, hue: hue, shape: shape)
+                }
+            }
             .clipShape(shape)
-            .overlay { LookBorder(look: style.look, accent: style.accent, shape: shape) }
-            .shadow(color: tokens.shadowColor, radius: tokens.shadowRadius, y: tokens.shadowY)
-            .environment(\.colorScheme, tokens.scheme)
+            .overlay { WidgetBorder(look: style.look, hue: hue, shape: shape, hasBackdrop: shown != nil) }
+            .shadow(color: style.look == .neon ? hue.opacity(0.45) : tokens.shadowColor,
+                    radius: tokens.shadowRadius, y: tokens.shadowY)
+            .environment(\.colorScheme, scheme)
     }
 }
 
@@ -441,8 +459,15 @@ private struct WidgetConfigView: View {
                 }
             }
             Section("Appearance") {
-                Picker("Tint", selection: home.binding(widget.id, "tint")) {
-                    ForEach(WidgetTint.allCases) { Text($0.title).tag($0.rawValue) }
+                Picker("Color", selection: home.binding(widget.id, "tint")) {
+                    ForEach(WidgetTint.allCases) { tint in
+                        Text(tint == .none ? "Widget's own" : tint.title).tag(tint.rawValue)
+                    }
+                }
+                if widget.kind == .weather || widget.kind == .nowPlaying {
+                    Toggle(widget.kind == .weather ? "Sky background" : "Album art background",
+                           isOn: Binding(get: { !widget.bool("plain", false) },
+                                         set: { home.set(widget.id, "plain", $0 ? "0" : "1") }))
                 }
             }
         }
