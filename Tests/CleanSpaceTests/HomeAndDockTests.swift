@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 import Testing
 @testable import CleanSpace
 
@@ -325,5 +326,103 @@ struct CalendarTests {
         let c = AppEntry(path: "/C.app", name: "Charlie", category: "Games")
         let played = ["/C.app": Date(), "/B.app": Date().addingTimeInterval(-100)]
         #expect(GameDetector.ordered([a, b, c], played: played).map(\.name) == ["Charlie", "Beta", "Alpha"])
+    }
+}
+
+@Suite struct MailAndTabsTests {
+    @Test func readsMailScriptOutput() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let out = "A\tGmail\timap.gmail.com\t12\nA\tiCloud\tp01-imap.mail.me.com\t2\n" +
+            "M\tGmail\t60\t<a@x>\tNoa Levi <noa@x.com>\tHello\tthere\n" +
+            "M\tiCloud\t10\tb@y\tdana@y.com\t\n"
+        let s = MailRead.parse(out, now: now)
+        #expect(s.unread == 14)
+        #expect(s.accounts.map(\.isGmail) == [true, false])
+        #expect(s.messages.map(\.account) == ["iCloud", "Gmail"])  // newest first
+        #expect(s.messages[1].subject == "Hello\tthere")
+        #expect(s.messages[1].senderName == "Noa Levi")
+        #expect(s.messages[0].senderName == "dana@y.com")
+        #expect(s.messages[1].url?.absoluteString == "message://%3Ca@x%3E")
+        let gmail = s.filtered(gmailOnly: true)
+        #expect(gmail.unread == 12 && gmail.messages.count == 1 && gmail.isGmail)
+        #expect(s.filtered(gmailOnly: false).unread == 14)
+        #expect(MailRead.parse("").unread == 0)
+    }
+
+    @Test func noGmailAccountShowsEverything() {
+        let s = MailSnapshot(source: .mailApp, accounts: [MailAccount(name: "Work", server: "outlook.office365.com", unread: 4)])
+        #expect(s.filtered(gmailOnly: true).unread == 4)
+        #expect(!s.isGmail)
+    }
+
+    @Test func gmailTabTitles() {
+        let inbox = "https://mail.google.com/mail/u/0/#inbox"
+        #expect(MailRead.gmailUnread(url: inbox, title: "Inbox (12) - me@gmail.com - Gmail") == 12)
+        #expect(MailRead.gmailUnread(url: inbox, title: "Inbox (1,204) - me@gmail.com - Gmail") == 1204)
+        #expect(MailRead.gmailUnread(url: inbox, title: "Inbox - me@gmail.com - Gmail") == 0)
+        #expect(MailRead.gmailUnread(url: "https://mail.google.com/mail/u/0/", title: "דואר נכנס (3) - me@gmail.com - Gmail") == 3)
+        #expect(MailRead.gmailUnread(url: "https://mail.google.com/mail/u/0/#sent", title: "Sent Mail - me@gmail.com - Gmail") == nil)
+        #expect(MailRead.gmailUnread(url: "https://example.com/#inbox", title: "Inbox (2) - Gmail") == nil)
+    }
+
+    @Test func mailAges() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        #expect(MailRead.age(now.addingTimeInterval(-30), now: now) == "now")
+        #expect(MailRead.age(now.addingTimeInterval(-300), now: now) == "5m")
+        #expect(MailRead.age(now.addingTimeInterval(-7200), now: now) == "2h")
+    }
+
+    @Test func browserTabsRoundTrip() {
+        let out = "W\nhttps://github.com/\nchrome://newtab/\nhttps://mail.google.com/mail/u/0/#inbox\nW\nabout:blank\nW\nfile:///Users/me/a.pdf\n"
+        let windows = BrowserTabs.parse(out, browser: "com.google.Chrome")
+        #expect(windows.count == 2)  // the window with only about:blank is dropped
+        #expect(windows[0].urls.map(\.absoluteString) == ["https://github.com/", "https://mail.google.com/mail/u/0/#inbox"])
+        let open: Set<String> = [BrowserTabs.key(URL(string: "https://github.com")!)]
+        let plan = BrowserTabs.plan(saved: windows, open: open)
+        #expect(plan.count == 2 && plan[0].urls.count == 1)
+        #expect(BrowserTabs.plan(saved: windows, open: Set(windows.flatMap(\.urls).map(BrowserTabs.key))).isEmpty)
+        // A tab saved twice opens once.
+        #expect(BrowserTabs.plan(saved: [windows[0], windows[0]], open: []).count == 1)
+        #expect(BrowserTabs.quoted("a\"b\\c") == "\"a\\\"b\\\\c\"")
+        let script = BrowserTabs.openScript(windows[0], safari: false)
+        #expect(script.contains("make new window") && script.contains("make new tab at end of tabs of w"))
+        #expect(BrowserTabs.openScript(windows[0], safari: true).contains("make new document"))
+    }
+
+    @Test func oldWorkspacesStillLoad() throws {
+        let json = #"[{"name":"Dev","apps":["com.apple.dt.Xcode"]}]"#
+        let ws = try JSONDecoder().decode([Workspace].self, from: Data(json.utf8))
+        #expect(ws[0].tabs.isEmpty)
+        var copy = ws[0]
+        copy.tabs = [BrowserWindowTabs(browser: "com.google.Chrome", urls: [URL(string: "https://a.com")!])]
+        let back = try JSONDecoder().decode(Workspace.self, from: JSONEncoder().encode(copy))
+        #expect(back.tabs == copy.tabs)
+    }
+}
+
+/// The AppleScripts compile against the real apps' dictionaries (compiling sends no events).
+@Suite struct ScriptCompileTests {
+    private func compiles(_ source: String) -> String? {
+        var error: NSDictionary?
+        guard let script = NSAppleScript(source: source) else { return "no script" }
+        return script.compileAndReturnError(&error) ? nil : (error?[NSAppleScript.errorMessage] as? String ?? "error")
+    }
+
+    private func installed(_ id: String) -> Bool {
+        NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) != nil
+    }
+
+    @Test func mailScriptCompiles() {
+        guard installed("com.apple.mail") else { return }
+        #expect(compiles(MailScript.read) == nil)
+    }
+
+    @Test func tabScriptsCompile() {
+        let window = BrowserWindowTabs(browser: "", urls: [URL(string: "https://a.com")!, URL(string: "https://b.com/?q=\"x\"")!])
+        for browser in BrowserTabs.supported where installed(browser.id) {
+            var w = window; w.browser = browser.id
+            #expect(compiles(BrowserTabs.readScript(browser)) == nil, "\(browser.name) read")
+            #expect(compiles(BrowserTabs.openScript(w, safari: browser.safari)) == nil, "\(browser.name) open")
+        }
     }
 }

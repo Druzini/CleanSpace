@@ -310,6 +310,7 @@ struct WidgetContent: View {
         case .pomodoro: PomodoroWidget(widget: widget)
         case .nowPlaying: NowPlayingWidget(widget: widget)
         case .games: GameLibraryWidget(widget: widget)
+        case .mail: MailWidget(widget: widget)
         }
     }
 }
@@ -475,6 +476,8 @@ private struct WidgetConfigView: View {
                         .font(.caption).foregroundStyle(.secondary)
                 case .nowPlaying:
                     NowPlayingOptions()
+                case .mail:
+                    MailOptions(widgetID: widget.id)
                 case .workspaces, .recents, .inbox, .games:
                     Text("No options yet.").foregroundStyle(.secondary)
                 }

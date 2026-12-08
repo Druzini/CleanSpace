@@ -370,7 +370,7 @@ enum PlayerScript {
     @discardableResult
     static func run(_ source: String) -> String? { execute(source).0 }
 
-    private static func execute(_ source: String) -> (String?, Int?) {
+    static func execute(_ source: String) -> (String?, Int?) {
         var error: NSDictionary?
         let result = NSAppleScript(source: source)?.executeAndReturnError(&error)
         if let code = error?[NSAppleScript.errorNumber] as? Int { return (nil, code) }

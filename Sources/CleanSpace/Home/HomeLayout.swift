@@ -34,7 +34,7 @@ struct CellRect: Hashable {
 
 enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case clock, weather, calendar, reminders, system, notes, todo, workspaces, recents, inbox
-    case pomodoro, nowPlaying, games
+    case pomodoro, nowPlaying, games, mail
 
     var id: String { rawValue }
 
@@ -53,6 +53,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .pomodoro: "Focus Timer"
         case .nowPlaying: "Now Playing"
         case .games: "Games"
+        case .mail: "Gmail"
         }
     }
 
@@ -71,6 +72,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .pomodoro: "timer"
         case .nowPlaying: "music.note"
         case .games: "gamecontroller"
+        case .mail: "envelope"
         }
     }
 
@@ -89,6 +91,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .pomodoro: "Pomodoro timer with daily session count."
         case .nowPlaying: "What's playing in Spotify or Music, with controls."
         case .games: "All your games and game launchers."
+        case .mail: "Unread Gmail from Apple Mail, or from Gmail open in your browser."
         }
     }
 
@@ -108,6 +111,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .pomodoro: [.small, .large, .medium]
         case .nowPlaying: [.small, .medium, .large]
         case .games: [.wide, .medium, .large, .tall]
+        case .mail: [.medium, .small, .large, .tall]
         }
     }
 }

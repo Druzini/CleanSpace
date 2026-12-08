@@ -22,6 +22,7 @@ extension WidgetKind {
         case .pomodoro: Color(hex: "#FF6B4A")!
         case .nowPlaying: Color(hex: "#FF2D55")!
         case .games: Color(hex: "#BF5AF2")!
+        case .mail: Color(hex: "#EA4335")!
         }
     }
 }

@@ -155,6 +155,7 @@ private struct WorkspaceEditor: View {
                     .onDelete { workspace.apps.remove(atOffsets: $0) }
                 Button("Add App…") { pickApp() }
             }
+            BrowserTabsSection(workspace: $workspace)
             WindowLayoutSection(workspace: $workspace)
         }
         .formStyle(.grouped)
@@ -171,6 +172,74 @@ private struct WorkspaceEditor: View {
                 workspace.apps.append(id)
             }
         }
+    }
+}
+
+private struct BrowserTabsSection: View {
+    @Binding var workspace: Workspace
+    @State private var working = false
+    @State private var message: String?
+
+    var body: some View {
+        Section {
+            if workspace.tabs.isEmpty {
+                Text("No tabs saved").foregroundStyle(.secondary)
+            }
+            ForEach(Array(workspace.tabs.enumerated()), id: \.offset) { _, window in
+                HStack(alignment: .firstTextBaseline) {
+                    Text(BrowserTabs.browser(window.browser)?.name ?? window.browser)
+                    Text(Self.hosts(window.urls)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
+                    Spacer()
+                    Text(window.urls.count == 1 ? "1 tab" : "\(window.urls.count) tabs")
+                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+            if let message {
+                Text(message).font(.caption).foregroundStyle(.orange)
+            }
+            HStack {
+                Button(workspace.tabs.isEmpty ? "Save Open Tabs" : "Save Again") { save() }
+                    .disabled(working)
+                    .help("Save the windows and tabs open now in Chrome, Edge, Brave and Safari")
+                if working { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Clear", role: .destructive) { workspace.tabs = [] }
+                    .disabled(workspace.tabs.isEmpty)
+            }
+        } header: {
+            Text("Browser Tabs")
+        } footer: {
+            Text("Open the pages you need for this workspace, then save. Activating it reopens them, skipping tabs that are already open. Incognito windows are never saved.")
+        }
+    }
+
+    private func save() {
+        working = true
+        message = nil
+        Task {
+            let result = await BrowserTabs.captureAsync()
+            working = false
+            if result.windows.isEmpty {
+                message = result.denied.isEmpty ? "No browser windows are open." :
+                    "Allow CleanSpace to control \(result.denied.joined(separator: ", ")) in System Settings ▸ Privacy & Security ▸ Automation."
+                return
+            }
+            workspace.tabs = result.windows
+            if !result.denied.isEmpty {
+                message = "Couldn't read \(result.denied.joined(separator: ", ")): allow it in Privacy & Security ▸ Automation."
+            }
+        }
+    }
+
+    /// "github.com, mail.google.com +3"
+    static func hosts(_ urls: [URL]) -> String {
+        var seen: [String] = []
+        for url in urls {
+            let host = (url.host ?? url.lastPathComponent).replacingOccurrences(of: "www.", with: "")
+            if !seen.contains(host) { seen.append(host) }
+        }
+        let shown = seen.prefix(2).joined(separator: ", ")
+        return seen.count > 2 ? "\(shown) +\(seen.count - 2)" : shown
     }
 }
 

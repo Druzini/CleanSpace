@@ -224,6 +224,40 @@ enum SnapshotTool {
                         print("✓ nowplaying")
                     }
                 }
+                // Gmail: every size, a Gmail tab in the browser (count only), several accounts, inbox zero, closed.
+                do {
+                    let mail = MailSnapshot.sample()
+                    var multi = mail
+                    multi.accounts.append(MailAccount(name: "Work", server: "imap.gmail.com", unread: 3))
+                    let tab = MailSnapshot(source: .browser("Chrome"), accounts: [MailAccount(name: "Gmail", server: "gmail", unread: 27)])
+                    let zero = MailSnapshot(source: .mailApp, accounts: [MailAccount(name: "Gmail", server: "imap.gmail.com", unread: 0)])
+                    let card = { (size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: .mail, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: state.styles.active)
+                        HStack(alignment: .top, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.small, AnyView(MailContent(snapshot: mail, size: .small)))
+                                card(.small, AnyView(MailClosed(size: .small)))
+                            }
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.medium, AnyView(MailContent(snapshot: multi, size: .medium)))
+                                card(.medium, AnyView(MailContent(snapshot: tab, size: .medium)))
+                            }
+                            card(.large, AnyView(MailContent(snapshot: mail, size: .large)))
+                            card(.tall, AnyView(MailContent(snapshot: zero, size: .tall)))
+                            card(.large, AnyView(MailClosed(size: .large)))
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1640, height: 600), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("mail.png"))
+                        print("✓ mail")
+                    }
+                }
                 // Every widget in every style, one sheet per style: how each look carries the widgets' colors.
                 let activeBefore = state.styles.activeID
                 for style in state.styles.styles where style.isBuiltIn {
@@ -246,6 +280,7 @@ enum SnapshotTool {
                                 card(.weather, .small, AnyView(WeatherContent(report: .sample(), size: .small)))
                                 card(.calendar, .small, AnyView(CalendarContent(state: .agenda(.sample(now: now)), size: .small, now: now)))
                                 card(.system, .small, AnyView(SystemContent(snapshot: .sample(), size: .small)))
+                                card(.mail, .small, AnyView(MailContent(snapshot: .sample(), size: .small)))
                             }
                             HStack(alignment: .top, spacing: 16) {
                                 card(.pomodoro, .small, AnyView(PomodoroContent(phase: .focus, remaining: 14 * 60 + 32, progress: 0.42,
@@ -278,7 +313,7 @@ enum SnapshotTool {
                         }
                         .padding(24)
                     }.injecting(state)
-                    if let rep = render(sheet, size: CGSize(width: 1540, height: 920), wait: 0.4) {
+                    if let rep = render(sheet, size: CGSize(width: 1700, height: 920), wait: 0.4) {
                         write(rep, to: options.out.appendingPathComponent("widgets-\(style.id).png"))
                         print("✓ widgets-\(style.id)")
                     }

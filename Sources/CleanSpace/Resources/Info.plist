@@ -31,7 +31,7 @@
     <key>NSDocumentsFolderUsageDescription</key>
     <string>CleanSpace files organized Desktop items into Documents/CleanSpace.</string>
     <key>NSAppleEventsUsageDescription</key>
-    <string>The Now Playing widget shows what's playing in Spotify, Music, or a web player such as Spotify or YouTube in your browser. CleanSpace only reads tab titles and addresses, never page content.</string>
+    <string>CleanSpace shows what's playing in Spotify, Music or a web player in your browser, your unread mail from Mail or a Gmail tab, and reopens the browser tabs you save in a Workspace. It only reads tab titles and addresses and mail senders and subjects, never page content or message bodies.</string>
     <key>NSLocationUsageDescription</key>
     <string>The Weather widget shows the forecast where you are.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
