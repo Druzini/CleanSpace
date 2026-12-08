@@ -1,43 +1,28 @@
 import SwiftUI
 
-// Pilot for the widget remake (docs/design/WIDGET-DESIGN.md): three structures
-// for Gmail, each drawn in two skins. Snapshot-only for now; nothing on the desktop uses it.
+// Pilot for the widget remake in Google's Material 3 Expressive look
+// (docs/design/WIDGET-DESIGN.md): Gmail in three structures plus a hero card,
+// each a variant of the same widget. Snapshot-only for now.
 
-/// One skin: the surface, text and pastel tiles a style gives every widget.
-struct PilotSkin {
-    var name: String
-    var canvas: Color
-    var card: Color
-    var border: Color
-    var text: Color
-    var secondary: Color
-    var accent: Color
-    var onAccent: Color
-    /// Pastel tile fills and their matching strong color (icons, dots), by category.
-    var tiles: [Color]
-    var inks: [Color]
-
-    func tile(_ i: Int) -> Color { tiles[abs(i) % tiles.count] }
-    func ink(_ i: Int) -> Color { inks[abs(i) % inks.count] }
-
-    static func hex(_ s: String) -> Color { Color(hex: s)! }
-
-    static let paper = PilotSkin(
-        name: "Paper", canvas: hex("#F1ECE3"), card: hex("#FBF8F2"), border: hex("#E4DCCF"),
-        text: hex("#2A2622"), secondary: hex("#8A8177"), accent: hex("#D97757"), onAccent: .white,
-        tiles: ["#F7DCCD", "#DCE8D5", "#E5DEF4", "#F6E8BC", "#D9E7F4", "#F4D6DC"].map(hex),
-        inks: ["#C8643F", "#5E8A52", "#7A66C2", "#B08A1E", "#3D7DB8", "#C2546E"].map(hex))
-
-    static let dark = PilotSkin(
-        name: "Dark", canvas: hex("#141210"), card: hex("#221F1C"), border: hex("#35302A"),
-        text: hex("#F1ECE5"), secondary: hex("#9C948A"), accent: hex("#E58A68"), onAccent: hex("#2A1810"),
-        tiles: ["#4A3127", "#2F3D2C", "#36304A", "#463D22", "#263A4D", "#48303A"].map(hex),
-        inks: ["#F2A383", "#9BC98B", "#B7A6EE", "#E8C766", "#8FC0EE", "#EE9AAE"].map(hex))
+private extension MailMessage {
+    /// A steady index per sender, so a person keeps their color and shape.
+    var hue: Int {
+        var h: UInt32 = 2_166_136_261  // FNV-1a spreads short names well
+        for u in senderName.unicodeScalars { h = (h ^ u.value) &* 16_777_619 }
+        return Int(h % 997)
+    }
+    var initial: String { senderName.first.map { String($0).uppercased() } ?? "?" }
 }
 
-/// The card every pilot widget sits in.
-struct PilotCard<Content: View>: View {
-    let skin: PilotSkin
+private enum M3Type {
+    static func title(_ size: CGFloat = 16) -> Font { .system(size: size, weight: .semibold, design: .rounded) }
+    static func body(_ size: CGFloat = 13, _ weight: Font.Weight = .regular) -> Font { .system(size: size, weight: weight, design: .rounded) }
+    static func display(_ size: CGFloat) -> Font { .system(size: size, weight: .medium, design: .rounded).monospacedDigit() }
+}
+
+/// The card: a tonal container with Material's large corners, no outline.
+struct M3Card<Content: View>: View {
+    let scheme: MaterialScheme
     var fill: Color?
     @ViewBuilder var content: Content
 
@@ -45,49 +30,49 @@ struct PilotCard<Content: View>: View {
         content
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(fill ?? skin.card))
-            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(fill == nil ? skin.border : .clear, lineWidth: 1))
+            .background(RoundedRectangle(cornerRadius: 28, style: .continuous).fill(fill ?? scheme.surfaceContainer))
     }
 }
 
-private extension MailMessage {
-    /// A steady category per sender, so a person keeps their color.
-    var hue: Int {
-        var h: UInt32 = 2_166_136_261  // FNV-1a spreads short names across the palette
-        for u in senderName.unicodeScalars { h = (h ^ u.value) &* 16_777_619 }
-        return Int(h % 6)
-    }
-    var initial: String { senderName.first.map { String($0).uppercased() } ?? "?" }
-}
-
-private struct Avatar: View {
+/// A sender's initial in their own color and shape.
+private struct ShapeAvatar: View {
     let message: MailMessage
-    let skin: PilotSkin
-    var size: CGFloat = 26
+    let scheme: MaterialScheme
+    var size: CGFloat = 28
+    var inverted = false
+
+    private static let kinds: [ExpressiveShape.Kind] = [.cookie9, .circle, .cookie6, .squircle, .cookie4]
 
     var body: some View {
+        let family = scheme.family(message.hue)
         Text(message.initial)
-            .font(.system(size: size * 0.44, weight: .semibold))
-            .foregroundStyle(skin.tile(message.hue))
+            .font(.system(size: size * 0.42, weight: .bold, design: .rounded))
+            .foregroundStyle(inverted ? family.container : family.on)
             .frame(width: size, height: size)
-            .background(Circle().fill(skin.ink(message.hue)))
+            .background(ExpressiveShape(kind: Self.kinds[message.hue % Self.kinds.count]).fill(inverted ? family.on : family.container))
     }
 }
 
-private struct Title: View {
-    let skin: PilotSkin
-    var trailing: String?
+/// "Gmail" with its envelope in a cookie, and an optional filled count chip.
+private struct M3Header: View {
+    let scheme: MaterialScheme
+    var count: Int?
 
     var body: some View {
-        HStack {
-            Text("Gmail").font(.system(size: 15)).foregroundStyle(skin.text)
+        HStack(spacing: 8) {
+            Image(systemName: "envelope.fill")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(scheme.onPrimaryContainer)
+                .frame(width: 28, height: 28)
+                .background(ExpressiveShape(kind: .cookie9).fill(scheme.primaryContainer))
+            Text("Gmail").font(M3Type.title()).foregroundStyle(scheme.onSurface)
             Spacer()
-            if let trailing {
-                Text(trailing)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(skin.accent)
-                    .padding(.horizontal, 9).padding(.vertical, 3)
-                    .background(Capsule().fill(skin.accent.opacity(0.14)))
+            if let count {
+                Text("\(count) new")
+                    .font(M3Type.body(12, .bold))
+                    .foregroundStyle(scheme.onPrimary)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Capsule().fill(scheme.primary))
             }
         }
     }
@@ -96,193 +81,202 @@ private struct Title: View {
 // MARK: - A: sender tiles
 
 struct MailPilotTiles: View {
-    let skin: PilotSkin
+    let scheme: MaterialScheme
     let mail: MailSnapshot
     let large: Bool
     var now = Date()
 
     var body: some View {
-        PilotCard(skin: skin) {
+        M3Card(scheme: scheme) {
             VStack(alignment: .leading, spacing: 10) {
-                Title(skin: skin, trailing: "\(mail.unread) new")
+                M3Header(scheme: scheme, count: mail.unread)
                 let shown = Array(mail.messages.prefix(large ? 4 : 2))
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                    ForEach(shown) { tile($0) }
+                Grid(horizontalSpacing: 6, verticalSpacing: 6) {
+                    ForEach(0..<(shown.count + 1) / 2, id: \.self) { r in
+                        GridRow {
+                            ForEach(r * 2..<min(r * 2 + 2, shown.count), id: \.self) { i in
+                                tile(shown[i], corner: corners(i, count: shown.count))
+                            }
+                        }
+                    }
                 }
                 if large {
                     Spacer(minLength: 0)
                     HStack(spacing: 6) {
-                        ForEach(mail.messages.dropFirst(4).prefix(3)) { Avatar(message: $0, skin: skin, size: 22) }
-                        Text("and \(max(0, mail.unread - 4)) more").font(.system(size: 12)).foregroundStyle(skin.secondary)
+                        HStack(spacing: -6) {
+                            ForEach(mail.messages.dropFirst(4).prefix(3)) { ShapeAvatar(message: $0, scheme: scheme, size: 24) }
+                        }
+                        Text("+\(max(0, mail.unread - 4)) more").font(M3Type.body(12, .medium)).foregroundStyle(scheme.onSurfaceVariant)
                         Spacer()
-                        Text("Open inbox")
-                            .font(.system(size: 12, weight: .medium)).foregroundStyle(skin.onAccent)
-                            .padding(.horizontal, 12).padding(.vertical, 6)
-                            .background(Capsule().fill(skin.accent))
+                        Label("Open", systemImage: "arrow.up.right")
+                            .font(M3Type.body(13, .semibold)).foregroundStyle(scheme.onPrimaryContainer)
+                            .padding(.horizontal, 14).padding(.vertical, 8)
+                            .background(Capsule().fill(scheme.primaryContainer))
                     }
                 }
             }
         }
     }
 
-    private func tile(_ m: MailMessage) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    /// Big outer corners, small inner ones: the tiles read as one connected group.
+    private func corners(_ i: Int, count: Int) -> RectangleCornerRadii {
+        let big: CGFloat = 20, small: CGFloat = 6
+        let left = i % 2 == 0, top = i < 2, bottom = i >= count - 2
+        return RectangleCornerRadii(topLeading: left && top ? big : small, bottomLeading: left && bottom ? big : small,
+                                    bottomTrailing: !left && bottom ? big : small, topTrailing: !left && top ? big : small)
+    }
+
+    private func tile(_ m: MailMessage, corner: RectangleCornerRadii) -> some View {
+        let family = scheme.family(m.hue)
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Avatar(message: m, skin: skin, size: 22)
-                Text(m.senderName).font(.system(size: 12, weight: .semibold)).foregroundStyle(skin.text).lineLimit(1)
+                ShapeAvatar(message: m, scheme: scheme, size: 26, inverted: true)
                 Spacer(minLength: 0)
-                Text(MailRead.age(m.received, now: now)).font(.system(size: 11)).foregroundStyle(skin.ink(m.hue))
+                Text(MailRead.age(m.received, now: now)).font(M3Type.body(11, .semibold)).foregroundStyle(family.on.opacity(0.75))
             }
-            Text(m.subject).font(.system(size: 12)).foregroundStyle(skin.text.opacity(0.75)).lineLimit(2)
+            Text(m.senderName).font(M3Type.body(13, .bold)).foregroundStyle(family.on).lineLimit(1)
+            Text(m.subject).font(M3Type.body(12)).foregroundStyle(family.on.opacity(0.8)).lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .padding(10)
-        .frame(maxWidth: .infinity, minHeight: large ? 96 : 84, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(skin.tile(m.hue)))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(UnevenRoundedRectangle(cornerRadii: corner, style: .continuous).fill(family.container))
     }
 }
 
-// MARK: - B: envelope stack
+// MARK: - B: big count in a cookie
 
-struct MailPilotStack: View {
-    let skin: PilotSkin
+struct MailPilotCount: View {
+    let scheme: MaterialScheme
     let mail: MailSnapshot
     let large: Bool
     var now = Date()
 
     var body: some View {
-        PilotCard(skin: skin) {
+        M3Card(scheme: scheme) {
             if large {
-                VStack(alignment: .leading, spacing: 0) {
-                    Title(skin: skin)
-                    count(56).padding(.top, 10)
+                VStack(alignment: .leading, spacing: 12) {
+                    M3Header(scheme: scheme)
+                    HStack(spacing: 14) {
+                        countBadge(132)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("unread").font(M3Type.body(15, .semibold)).foregroundStyle(scheme.onSurface)
+                            Text("Newest from \(mail.messages.first?.senderName ?? "")").font(M3Type.body(12)).foregroundStyle(scheme.onSurfaceVariant)
+                                .lineLimit(2)
+                        }
+                    }
                     Spacer(minLength: 0)
-                    stack(width: 300, height: 78).frame(maxWidth: .infinity)
-                    Spacer(minLength: 0)
-                    Text("Also from " + mail.messages.dropFirst().prefix(3).map(\.senderName).joined(separator: ", "))
-                        .font(.system(size: 12)).foregroundStyle(skin.secondary).lineLimit(1)
+                    ForEach(mail.messages.prefix(2)) { card($0) }
                 }
             } else {
-                HStack(alignment: .center, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Title(skin: skin)
+                HStack(spacing: 14) {
+                    countBadge(120)
+                    VStack(alignment: .leading, spacing: 8) {
+                        M3Header(scheme: scheme)
                         Spacer(minLength: 0)
-                        count(44)
+                        if let m = mail.messages.first { card(m) }
                     }
-                    .frame(width: 92)
-                    stack(width: 196, height: 70)
                 }
             }
         }
     }
 
-    private func count(_ size: CGFloat) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text("\(mail.unread)").font(.system(size: size, weight: .regular)).foregroundStyle(skin.text)
-            Text("unread").font(.system(size: 13)).foregroundStyle(skin.secondary)
-        }
+    private func countBadge(_ size: CGFloat) -> some View {
+        Text("\(mail.unread)")
+            .font(M3Type.display(size * 0.4))
+            .foregroundStyle(scheme.onPrimaryContainer)
+            .frame(width: size, height: size)
+            .background(ExpressiveShape(kind: .cookie9).fill(scheme.primaryContainer))
     }
 
-    private func stack(width: CGFloat, height: CGFloat) -> some View {
-        let shown = Array(mail.messages.prefix(3))
-        return ZStack(alignment: .bottom) {
-            ForEach(Array(shown.enumerated().reversed()), id: \.element.id) { i, m in
-                envelope(m, front: i == 0)
-                    .frame(width: width - CGFloat(i) * 24, height: height)
-                    .offset(y: CGFloat(-i) * 9)
+    private func card(_ m: MailMessage) -> some View {
+        HStack(spacing: 10) {
+            ShapeAvatar(message: m, scheme: scheme, size: 30)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(m.senderName).font(M3Type.body(13, .bold)).foregroundStyle(scheme.onSurface).lineLimit(1)
+                Text(m.subject).font(M3Type.body(12)).foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
             }
+            Spacer(minLength: 0)
+            Text(MailRead.age(m.received, now: now)).font(M3Type.body(11, .semibold)).foregroundStyle(scheme.primary)
         }
-        .frame(width: width, height: height + 18, alignment: .bottom)
-    }
-
-    private func envelope(_ m: MailMessage, front: Bool) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Avatar(message: m, skin: skin, size: 30)
-            VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Text(m.senderName).font(.system(size: 13, weight: .semibold)).foregroundStyle(skin.text).lineLimit(1)
-                    Spacer(minLength: 4)
-                    Text(MailRead.age(m.received, now: now)).font(.system(size: 11)).foregroundStyle(skin.secondary)
-                }
-                Text(m.subject).font(.system(size: 12)).foregroundStyle(skin.text.opacity(0.75)).lineLimit(2)
-            }
-        }
-        .opacity(front ? 1 : 0)
-        .padding(12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(front ? skin.card : skin.tile(m.hue)))
-        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(skin.border, lineWidth: front ? 1 : 0))
-        .shadow(color: .black.opacity(front ? 0.08 : 0), radius: 6, y: 2)
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(scheme.surfaceContainerHighest))
     }
 }
 
-// MARK: - C: timeline
+// MARK: - C: connected list
 
-struct MailPilotTimeline: View {
-    let skin: PilotSkin
+struct MailPilotList: View {
+    let scheme: MaterialScheme
     let mail: MailSnapshot
     let large: Bool
     var now = Date()
 
     var body: some View {
-        PilotCard(skin: skin) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Gmail").font(.system(size: 15)).foregroundStyle(skin.text)
-                    Spacer()
-                    Text("\(mail.unread)").font(.system(size: large ? 30 : 22, weight: .regular)).foregroundStyle(skin.text)
-                    Text("unread").font(.system(size: 12)).foregroundStyle(skin.secondary)
+        let shown = Array(mail.messages.prefix(large ? 6 : 2))
+        M3Card(scheme: scheme) {
+            VStack(alignment: .leading, spacing: 10) {
+                M3Header(scheme: scheme, count: mail.unread)
+                VStack(spacing: 2) {
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { i, m in
+                        row(m, first: i == 0, last: i == shown.count - 1)
+                    }
                 }
-                ForEach(mail.messages.prefix(large ? 6 : 2)) { row($0) }
             }
         }
     }
 
-    private func row(_ m: MailMessage) -> some View {
-        HStack(spacing: 10) {
-            Text(MailRead.age(m.received, now: now))
-                .font(.system(size: 11)).foregroundStyle(skin.secondary)
-                .frame(width: 30, alignment: .trailing)
-            HStack(spacing: 8) {
-                Circle().fill(skin.ink(m.hue)).frame(width: 7, height: 7)
-                Text(m.senderName).font(.system(size: 12, weight: .semibold)).foregroundStyle(skin.text).lineLimit(1)
-                Text(m.subject).font(.system(size: 12)).foregroundStyle(skin.text.opacity(0.7)).lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 10).padding(.vertical, 8)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(skin.tile(m.hue)))
+    private func row(_ m: MailMessage, first: Bool, last: Bool) -> some View {
+        let big: CGFloat = 18, small: CGFloat = 4
+        return HStack(spacing: 10) {
+            ShapeAvatar(message: m, scheme: scheme, size: 26)
+            Text(m.senderName).font(M3Type.body(13, .bold)).foregroundStyle(scheme.onSurface).lineLimit(1)
+            Text(m.subject).font(M3Type.body(12)).foregroundStyle(scheme.onSurfaceVariant).lineLimit(1)
+            Spacer(minLength: 0)
+            Text(MailRead.age(m.received, now: now)).font(M3Type.body(11, .semibold)).foregroundStyle(scheme.primary)
         }
+        .padding(.horizontal, 10).padding(.vertical, 8)
+        .background(UnevenRoundedRectangle(cornerRadii: RectangleCornerRadii(
+            topLeading: first ? big : small, bottomLeading: last ? big : small,
+            bottomTrailing: last ? big : small, topTrailing: first ? big : small), style: .continuous)
+            .fill(scheme.surfaceContainerHighest))
     }
 }
 
-// MARK: - Hero (the one full-color card on a screen)
+// MARK: - Hero: the one full-color card
 
 struct MailPilotHero: View {
-    let skin: PilotSkin
+    let scheme: MaterialScheme
     let mail: MailSnapshot
 
     var body: some View {
-        PilotCard(skin: skin, fill: skin.accent) {
+        M3Card(scheme: scheme, fill: scheme.primary) {
             VStack(alignment: .leading, spacing: 0) {
-                Text("Gmail").font(.system(size: 15)).foregroundStyle(skin.onAccent.opacity(0.85))
-                Spacer(minLength: 0)
-                Text("\(mail.unread)").font(.system(size: 46, weight: .regular)).foregroundStyle(skin.onAccent)
-                HStack(spacing: -6) {
-                    ForEach(mail.messages.prefix(3)) { m in
-                        Text(m.initial)
-                            .font(.system(size: 10, weight: .semibold)).foregroundStyle(skin.accent)
-                            .frame(width: 22, height: 22)
-                            .background(Circle().fill(skin.onAccent))
-                            .overlay(Circle().strokeBorder(skin.accent, lineWidth: 2))
+                HStack {
+                    Image(systemName: "envelope.fill").font(.system(size: 14, weight: .bold))
+                    Text("Gmail").font(M3Type.title(15))
+                    Spacer(minLength: 0)
+                    HStack(spacing: -7) {
+                        ForEach(mail.messages.prefix(3)) { ShapeAvatar(message: $0, scheme: scheme, size: 22) }
                     }
-                    Text("unread").font(.system(size: 12)).foregroundStyle(skin.onAccent.opacity(0.85)).padding(.leading, 12)
+                }
+                .foregroundStyle(scheme.onPrimary)
+                Spacer(minLength: 0)
+                HStack(alignment: .bottom) {
+                    Text("\(mail.unread)")
+                        .font(M3Type.display(30))
+                        .foregroundStyle(scheme.onPrimaryContainer)
+                        .frame(width: 78, height: 78)
+                        .background(ExpressiveShape(kind: .sunny).fill(scheme.primaryContainer))
+                    Spacer(minLength: 0)
+                    Text("new").font(M3Type.body(13, .semibold)).foregroundStyle(scheme.onPrimary.opacity(0.85))
                 }
             }
         }
     }
 }
 
-/// The comparison sheet: each structure in medium and large, in each skin.
+/// The comparison sheet: each structure in medium and large, with colors from two different seeds.
 struct MailPilotSheet: View {
     var now = Date()
 
@@ -292,39 +286,48 @@ struct MailPilotSheet: View {
 
     var body: some View {
         let mail = MailSnapshot.sample(now: now)
+        let rows: [(String, MaterialScheme, [MaterialScheme])] = [
+            ("Light · seed from a blue wallpaper", MaterialScheme(seed: Color(hex: "#4285F4")!, dark: false),
+             [MaterialScheme(seed: Color(hex: "#E8710A")!, dark: false), MaterialScheme(seed: Color(hex: "#9334E6")!, dark: false)]),
+            ("Dark · seed from a green wallpaper", MaterialScheme(seed: Color(hex: "#1E8E3E")!, dark: true),
+             [MaterialScheme(seed: Color(hex: "#D93025")!, dark: true), MaterialScheme(seed: Color(hex: "#12B5CB")!, dark: true)]),
+        ]
         VStack(spacing: 0) {
-            ForEach([PilotSkin.paper, PilotSkin.dark], id: \.name) { skin in
+            ForEach(rows, id: \.0) { title, scheme, others in
                 VStack(alignment: .leading, spacing: 14) {
-                    Text(skin.name).font(.system(size: 20)).foregroundStyle(skin.text)
+                    Text(title).font(M3Type.title(20)).foregroundStyle(scheme.onSurface)
                     HStack(alignment: .top, spacing: 24) {
-                        labeled("A · Sender tiles", skin) {
-                            MailPilotTiles(skin: skin, mail: mail, large: false, now: now).frame(width: medium.width, height: medium.height)
-                            MailPilotTiles(skin: skin, mail: mail, large: true, now: now).frame(width: large.width, height: large.height)
+                        labeled("A · Sender tiles", scheme) {
+                            MailPilotTiles(scheme: scheme, mail: mail, large: false, now: now).frame(width: medium.width, height: medium.height)
+                            MailPilotTiles(scheme: scheme, mail: mail, large: true, now: now).frame(width: large.width, height: large.height)
                         }
-                        labeled("B · Envelope stack", skin) {
-                            MailPilotStack(skin: skin, mail: mail, large: false, now: now).frame(width: medium.width, height: medium.height)
-                            MailPilotStack(skin: skin, mail: mail, large: true, now: now).frame(width: large.width, height: large.height)
+                        labeled("B · Big count", scheme) {
+                            MailPilotCount(scheme: scheme, mail: mail, large: false, now: now).frame(width: medium.width, height: medium.height)
+                            MailPilotCount(scheme: scheme, mail: mail, large: true, now: now).frame(width: large.width, height: large.height)
                         }
-                        labeled("C · Timeline", skin) {
-                            MailPilotTimeline(skin: skin, mail: mail, large: false, now: now).frame(width: medium.width, height: medium.height)
-                            MailPilotTimeline(skin: skin, mail: mail, large: true, now: now).frame(width: large.width, height: large.height)
+                        labeled("C · Connected list", scheme) {
+                            MailPilotList(scheme: scheme, mail: mail, large: false, now: now).frame(width: medium.width, height: medium.height)
+                            MailPilotList(scheme: scheme, mail: mail, large: true, now: now).frame(width: large.width, height: large.height)
                         }
-                        labeled("Hero (small)", skin) {
-                            MailPilotHero(skin: skin, mail: mail).frame(width: small.width, height: small.height)
+                        labeled("Hero · other wallpapers", scheme) {
+                            MailPilotHero(scheme: scheme, mail: mail).frame(width: small.width, height: small.height)
+                            ForEach(Array(others.enumerated()), id: \.offset) { _, other in
+                                MailPilotHero(scheme: other, mail: mail).frame(width: small.width, height: small.height)
+                            }
                         }
                     }
                 }
                 .padding(32)
                 .frame(maxWidth: .infinity, alignment: .topLeading)
-                .background(skin.canvas)
+                .background(scheme.surface)
             }
         }
     }
 
-    private func labeled<C: View>(_ title: String, _ skin: PilotSkin, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(skin.secondary)
-            content()
-        }
+    private func labeled<C: View>(_ title: String, _ scheme: MaterialScheme, @ViewBuilder _ content: () -> C) -> AnyView {
+        AnyView(VStack(alignment: .leading, spacing: 12) {
+            Text(title).font(M3Type.body(13, .semibold)).foregroundStyle(scheme.onSurfaceVariant)
+            AnyView(content())
+        })
     }
 }
