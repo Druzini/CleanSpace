@@ -250,34 +250,31 @@ struct PomodoroContent: View {
     private var isSmall: Bool { size.w < 4 && size.h < 4 }
     private var isLarge: Bool { size.h >= 4 }
 
-    /// Focus in the widget's color, breaks in calm green.
-    private var color: Color {
-        switch phase {
-        case .rest, .longRest: Color(hex: "#30D158")!
-        default: theme.hue
-        }
-    }
-
-    /// The phase color for text: darker on light surfaces so it stays readable.
-    private var ink: Color { theme.isLight ? color.mixed(with: .black, by: 0.3) : color }
+    /// Focus in the primary color, breaks in the calmer tertiary one.
+    private var resting: Bool { phase == .rest || phase == .longRest }
+    private var color: Color { resting ? theme.m3.tertiary : theme.m3.primary }
+    private var container: Color { resting ? theme.m3.tertiaryContainer : theme.m3.primaryContainer }
+    private var onContainer: Color { resting ? theme.m3.onTertiaryContainer : theme.m3.onPrimaryContainer }
 
     var body: some View {
         Group {
             if isSmall {
-                ring(line: 7, timeSize: 30).padding(3).overlay(alignment: .bottomTrailing) { playButton(28) }
+                ring(line: 9, timeSize: 30).padding(2).overlay(alignment: .bottomTrailing) { playButton(30) }
             } else if isLarge {
                 VStack(spacing: 12) {
-                    header
-                    ring(line: 12, timeSize: 54).padding(.horizontal, 20)
+                    M3Header(title: title, symbol: resting ? "cup.and.saucer.fill" : "timer") {
+                        Text(subtitle).font(theme.type.body(11, .medium)).foregroundStyle(theme.m3.onSurfaceVariant).lineLimit(1)
+                    }
+                    ring(line: 12, timeSize: 48).padding(.horizontal, 16)
                     controls(big: true)
                     dots
                 }
             } else {
                 HStack(spacing: 16) {
-                    ring(line: 8, timeSize: 30).aspectRatio(1, contentMode: .fit)
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(title).font(.headline).foregroundStyle(ink).neonGlow(color, radius: 4)
-                        Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    ring(line: 10, timeSize: 30).aspectRatio(1, contentMode: .fit)
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(title).font(theme.type.title(17)).foregroundStyle(theme.m3.onSurface)
+                        Text(subtitle).font(theme.type.body(11, .medium)).foregroundStyle(theme.m3.onSurfaceVariant).lineLimit(2)
                         Spacer(minLength: 0)
                         controls(big: false)
                         dots
@@ -304,82 +301,73 @@ struct PomodoroContent: View {
         return "Press play to carry on"
     }
 
-    private var header: some View {
-        HStack {
-            Label(title, systemImage: phase == .idle || phase == .focus ? "timer" : "cup.and.saucer.fill")
-                .font(.subheadline.weight(.semibold)).foregroundStyle(ink).neonGlow(color, radius: 4)
-            Spacer()
-            Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-        }
-    }
-
+    /// Material's wavy ring: it ripples while the clock runs and lies flat when paused.
     private func ring(line: CGFloat, timeSize: CGFloat) -> some View {
         ZStack {
-            Circle().stroke(color.opacity(0.16), lineWidth: line)
-            Circle()
-                .trim(from: 0, to: phase == .idle ? 0 : max(progress, 0.002))
-                .stroke(AngularGradient(colors: [color.opacity(0.55), color], center: .center,
-                                        startAngle: .degrees(0), endAngle: .degrees(360 * max(progress, 0.01))),
-                        style: StrokeStyle(lineWidth: line, lineCap: .round))
-                .rotationEffect(.degrees(-90))
+            M3WavyRing(progress: phase == .idle ? 0 : max(progress, 0.002), lineWidth: line, color: color,
+                       wavy: isRunning)
                 .animation(.linear(duration: 0.5), value: progress)
-                .neonGlow(color, radius: 6)
-            VStack(spacing: 0) {
+            VStack(spacing: 2) {
                 Text(Self.clock(remaining))
-                    .font(theme.hero(timeSize, weight: .light))
+                    .font(theme.type.display(timeSize, .bold))
+                    .foregroundStyle(theme.m3.onSurface)
                     .lineLimit(1).minimumScaleFactor(0.6)
-                    .neonGlow(.white, radius: 3)
+                    .contentTransition(.numericText(countsDown: true))
                 if !isSmall || phase != .idle {
                     Text(phase == .idle ? "\(sessions) today" : title)
-                        .font(.system(size: max(9, timeSize * 0.24), weight: .semibold))
-                        .foregroundStyle(phase == .idle ? Color.secondary : ink)
-                        .textCase(.uppercase)
+                        .font(theme.type.label(max(9, timeSize * 0.22), .bold))
+                        .foregroundStyle(onContainer)
+                        .padding(.horizontal, 8).padding(.vertical, 2)
+                        .background(Capsule().fill(container))
+                        .lineLimit(1).fixedSize()
                 }
             }
-            .padding(line * 1.6)
+            .padding(line * 1.8)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     private func controls(big: Bool) -> some View {
-        HStack(spacing: big ? 22 : 14) {
+        HStack(spacing: big ? 14 : 10) {
             if big { Spacer(minLength: 0) }
-            Button(action: reset) { Image(systemName: "arrow.counterclockwise") }
-                .disabled(phase == .idle).help("Start over")
-            playButton(big ? 46 : 34)
-            Button(action: skip) { Image(systemName: "forward.end.fill") }
-                .disabled(phase == .idle).help(phase == .focus ? "Skip to the break" : "Skip the break")
+            M3IconButton(symbol: "arrow.counterclockwise", size: big ? 42 : 32, action: reset)
+                .disabled(phase == .idle).opacity(phase == .idle ? 0.5 : 1).help("Start over")
+            playButton(big ? 54 : 40)
+            M3IconButton(symbol: "forward.end.fill", size: big ? 42 : 32, action: skip)
+                .disabled(phase == .idle).opacity(phase == .idle ? 0.5 : 1)
+                .help(phase == .focus ? "Skip to the break" : "Skip the break")
             if big { Spacer(minLength: 0) }
         }
-        .font(.system(size: big ? 16 : 13, weight: .semibold))
-        .buttonStyle(.plain)
-        .foregroundStyle(.secondary)
     }
 
+    /// A circle when stopped, a wider rounded square while running, like Material's play button.
     private func playButton(_ side: CGFloat) -> some View {
         Button(action: playPause) {
             Image(systemName: isRunning ? "pause.fill" : "play.fill")
                 .font(.system(size: side * 0.38, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: side, height: side)
-                .background(color, in: Circle())
-                .shadow(color: color.opacity(0.45), radius: 6, y: 2)
+                .foregroundStyle(resting ? theme.m3.onTertiaryContainer : theme.m3.onPrimary)
+                .frame(width: side * (isRunning ? 1.25 : 1), height: side)
+                .background(RoundedRectangle(cornerRadius: isRunning ? side * 0.32 : side / 2, style: .continuous)
+                    .fill(resting ? theme.m3.tertiaryContainer : theme.m3.primary))
                 .neonGlow(color, radius: 6)
+                .animation(.spring(duration: 0.35, bounce: 0.3), value: isRunning)
         }
         .buttonStyle(.plain)
         .help(isRunning ? "Pause" : phase == .idle ? "Start focusing" : "Resume")
     }
 
-    /// Today's sessions against the goal.
+    /// Today's sessions against the goal, as little cookies.
     private var dots: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 4) {
             ForEach(0..<max(goal, 1), id: \.self) { i in
-                Circle()
-                    .fill(i < sessions ? theme.hue : Color.primary.opacity(0.15))
-                    .frame(width: 7, height: 7)
-                    .neonGlow(i < sessions ? theme.hue : .clear, radius: 3)
+                ExpressiveShape(kind: .cookie4)
+                    .fill(i < sessions ? theme.m3.primary : theme.m3.surfaceContainerHighest)
+                    .frame(width: 10, height: 10)
+                    .neonGlow(i < sessions ? theme.m3.primary : .clear, radius: 3)
             }
-            if sessions > goal { Text("+\(sessions - goal)").font(.caption2.weight(.bold)).foregroundStyle(theme.ink) }
+            if sessions > goal {
+                Text("+\(sessions - goal)").font(theme.type.label(10, .bold)).foregroundStyle(theme.m3.primary)
+            }
         }
     }
 

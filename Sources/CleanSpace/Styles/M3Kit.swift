@@ -312,7 +312,8 @@ struct M3WavyRing: View {
         ZStack {
             Circle().inset(by: lineWidth / 2)
                 .stroke(track ?? theme.m3.surfaceContainerHighest, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-            WavyArc(progress: max(0.001, min(1, progress)), amplitude: wavy ? lineWidth * 0.35 : 0, inset: lineWidth / 2 + (wavy ? lineWidth * 0.35 : 0))
+            WavyArc(progress: max(0.001, min(1, progress)), amplitude: wavy ? lineWidth * 0.22 : 0,
+                    inset: lineWidth / 2 + (wavy ? lineWidth * 0.22 : 0), wavelength: max(10, lineWidth * 2.6))
                 .stroke(color ?? theme.m3.primary, style: StrokeStyle(lineWidth: lineWidth * 0.75, lineCap: .round, lineJoin: .round))
                 .neonGlow(color ?? theme.m3.primary, radius: 6)
         }
@@ -325,6 +326,8 @@ struct WavyArc: Shape {
     var amplitude: CGFloat
     var inset: CGFloat
     var waves: Double = 14
+    /// When set, the number of waves follows the size, so big rings ripple as finely as small ones.
+    var wavelength: CGFloat?
 
     var animatableData: Double {
         get { progress }
@@ -335,7 +338,8 @@ struct WavyArc: Shape {
         var p = Path()
         let c = CGPoint(x: rect.midX, y: rect.midY)
         let radius = min(rect.width, rect.height) / 2 - inset
-        let steps = max(2, Int(200 * progress))
+        let waves = wavelength.map { (2 * .pi * Double(radius) / Double($0)).rounded() } ?? self.waves
+        let steps = max(2, Int(360 * progress))
         for i in 0...steps {
             let t = Double(i) / Double(steps) * progress
             let a = t * 2 * .pi - .pi / 2
