@@ -456,10 +456,16 @@ struct NowPlayingWidget: View {
     let widget: WidgetInstance
     @ObservedObject private var player = NowPlaying.shared
     @ObservedObject private var art = ArtworkStore.shared
+    @Environment(\.nativeLook) private var native
 
     var body: some View {
         Group {
-            if let track = player.track {
+            if native, let track = player.track {
+                MediaNative(track: track, size: widget.size, artwork: art.images[track.key], color: art.colors[track.key],
+                            playPause: player.playPause, next: player.next, previous: player.previous, reveal: player.reveal)
+            } else if native, player.needsPermission == nil {
+                MediaNativeIdle(size: widget.size)
+            } else if let track = player.track {
                 NowPlayingContent(track: track, size: widget.size, artwork: art.images[track.key],
                                   color: art.colors[track.key],
                                   playPause: player.playPause, next: player.next, previous: player.previous,

@@ -9,7 +9,7 @@ extension WidgetKind {
     /// Widgets drawn like their app's official widget, with no shared card chrome.
     var nativeLook: Bool {
         switch self {
-        case .mail, .tasks, .calendar, .drive, .clock, .keep: true
+        case .mail, .tasks, .calendar, .drive, .clock, .keep, .nowPlaying: true
         default: false
         }
     }

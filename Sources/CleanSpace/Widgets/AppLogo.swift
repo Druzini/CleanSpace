@@ -7,7 +7,8 @@ import AppKit
 /// (nothing is bundled in the app or the repo).
 enum AppBrand: String, CaseIterable {
     case gmail, googleCalendar, googleTasks, googleDrive, googleKeep
-    case appleCalendar, reminders, notes, weather, clock, music, spotify, activityMonitor, finder, games
+    case appleCalendar, reminders, notes, weather, clock, music, activityMonitor, finder, games
+    case spotify, youTubeMusic, youTube, soundCloud
 
     /// Google product icons (gstatic "branding/product").
     var remoteURL: URL? {
@@ -19,7 +20,16 @@ enum AppBrand: String, CaseIterable {
         case .googleKeep: "keep_2020q4"
         default: nil
         }
-        return name.map { URL(string: "https://ssl.gstatic.com/images/branding/product/2x/\($0)_48dp.png")! }
+        if let name { return URL(string: "https://ssl.gstatic.com/images/branding/product/2x/\(name)_48dp.png")! }
+        // Music services: their own site icon (the mark itself, not a Mac app tile).
+        let site: String? = switch self {
+        case .spotify: "open.spotify.com"
+        case .youTubeMusic: "music.youtube.com"
+        case .youTube: "www.youtube.com"
+        case .soundCloud: "soundcloud.com"
+        default: nil
+        }
+        return site.map { URL(string: "https://www.google.com/s2/favicons?domain=\($0)&sz=128")! }
     }
 
     var bundleID: String? {
@@ -30,7 +40,6 @@ enum AppBrand: String, CaseIterable {
         case .weather: "com.apple.weather"
         case .clock: "com.apple.clock"
         case .music: "com.apple.Music"
-        case .spotify: "com.spotify.client"
         case .activityMonitor: "com.apple.ActivityMonitor"
         case .finder: "com.apple.finder"
         case .games: "com.apple.games"
@@ -48,7 +57,8 @@ enum AppBrand: String, CaseIterable {
         case .googleKeep, .notes: "note.text"
         case .weather: "cloud.sun"
         case .clock: "clock"
-        case .music, .spotify: "music.note"
+        case .music, .spotify, .youTubeMusic, .soundCloud: "music.note"
+        case .youTube: "play.rectangle.fill"
         case .activityMonitor: "gauge.with.dots.needle.33percent"
         case .finder: "folder"
         case .games: "gamecontroller"

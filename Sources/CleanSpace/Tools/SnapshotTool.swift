@@ -342,10 +342,21 @@ enum SnapshotTool {
                                                                                                      zone: TimeZone(identifier: "America/New_York")!,
                                                                                                      use24h: false)))))
                             }
+                            HStack(alignment: .top, spacing: 16) {
+                                let cover = Self.sampleCover()
+                                let ytm = MediaTrack(source: .web(.youTubeMusic, browser: "Chrome"), title: "Blinding Lights",
+                                                     artist: "The Weeknd", isPlaying: false, position: 60, duration: 200)
+                                card(.nowPlaying, .medium, AnyView(MediaNativeIdle(size: .medium)))
+                                card(.nowPlaying, .medium, AnyView(MediaNative(track: .sample(), size: .medium, artwork: cover,
+                                                                               color: Color(hex: "#7B3FA0"))))
+                                card(.nowPlaying, .large, AnyView(MediaNative(track: .sample(), size: .large, artwork: cover,
+                                                                              color: Color(hex: "#7B3FA0"))))
+                                card(.nowPlaying, .small, AnyView(MediaNative(track: ytm, size: .small)))
+                            }
                         }
                         .padding(24)
                     }.injecting(state)
-                    if let rep = render(sheet, size: CGSize(width: 1760, height: 1120), wait: 3) {
+                    if let rep = render(sheet, size: CGSize(width: 1760, height: 1520), wait: 3) {
                         write(rep, to: options.out.appendingPathComponent("google-\(styleID).png"))
                         print("✓ google-\(styleID)")
                     }
@@ -486,6 +497,16 @@ enum SnapshotTool {
     // MARK: Rendering
 
     /// Hosts the view in an offscreen window, lets it settle, and captures it.
+    /// A stand-in album cover: a soft two-color gradient.
+    static func sampleCover() -> NSImage {
+        let img = NSImage(size: NSSize(width: 300, height: 300))
+        img.lockFocus()
+        NSGradient(colors: [NSColor(red: 0.95, green: 0.45, blue: 0.35, alpha: 1), NSColor(red: 0.45, green: 0.2, blue: 0.65, alpha: 1)])?
+            .draw(in: NSRect(x: 0, y: 0, width: 300, height: 300), angle: -45)
+        img.unlockFocus()
+        return img
+    }
+
     private static func render<V: View>(_ view: V, size: CGSize, wait: TimeInterval) -> NSBitmapImageRep? {
         let rect = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)
