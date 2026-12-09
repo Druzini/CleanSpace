@@ -368,10 +368,25 @@ enum SnapshotTool {
                                 card(.reminders, .small, AnyView(RemindersNative(reminders: rem, size: .small, now: now)))
                                 card(.reminders, .medium, AnyView(RemindersNative(reminders: rem, size: .medium, now: now)))
                             }
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.tasks, .small, AnyView(VStack(alignment: .leading) {
+                                    StateHeader(brand: .googleTasks, title: "Tasks", symbol: "checkmark.circle")
+                                    M3EmptyState(symbol: "person.crop.circle.badge.plus", title: "Sign in", actionTitle: "Sign In", action: {})
+                                }))
+                                card(.drive, .medium, AnyView(VStack(alignment: .leading) {
+                                    StateHeader(brand: .googleDrive, title: "Drive", symbol: "externaldrive")
+                                    M3EmptyState(symbol: "wifi.exclamationmark", title: "The Internet connection appears to be offline.", actionTitle: "Retry", action: {})
+                                }))
+                                card(.mail, .medium, AnyView(MailClosed(size: .medium)))
+                                card(.keep, .medium, AnyView(VStack(alignment: .leading, spacing: 8) {
+                                    GoogleHeader(title: "Keep", pill: ("plus", "New note", {})) { AppLogo(brand: .googleKeep, size: 20) }
+                                    M3EmptyState(symbol: "exclamationmark.triangle", title: "Google only lets Workspace organizations read Keep notes through its API", actionTitle: "Open Keep", action: {})
+                                }))
+                            }
                         }
                         .padding(24)
                     }.injecting(state)
-                    if let rep = render(sheet, size: CGSize(width: 1760, height: 2000), wait: 3) {
+                    if let rep = render(sheet, size: CGSize(width: 1760, height: 2240), wait: 3) {
                         write(rep, to: options.out.appendingPathComponent("google-\(styleID).png"))
                         print("✓ google-\(styleID)")
                     }

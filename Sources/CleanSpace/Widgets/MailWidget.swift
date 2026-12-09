@@ -383,13 +383,13 @@ struct MailWidget: View {
                 MailClosed(size: widget.size)
             case .failed(let message):
                 VStack(alignment: .leading) {
-                    M3Header(title: "Gmail", symbol: "envelope.fill")
+                    StateHeader(brand: .gmail, title: "Gmail", symbol: "envelope.fill")
                     M3EmptyState(symbol: "exclamationmark.triangle.fill", title: message, actionTitle: "Try Again",
                                  action: { monitor.refresh() }, compact: widget.size == .small)
                 }
             case .denied:
                 VStack(alignment: .leading) {
-                    M3Header(title: "Gmail", symbol: "envelope.fill")
+                    StateHeader(brand: .gmail, title: "Gmail", symbol: "envelope.fill")
                     M3EmptyState(symbol: "lock.fill", title: "Allow CleanSpace to read Mail", actionTitle: "Open Settings",
                                  action: MailMonitor.openAutomationSettings, compact: widget.size == .small)
                 }
@@ -407,13 +407,14 @@ struct MailClosed: View {
     @Environment(\.widgetTheme) private var theme
     @ObservedObject private var account = GoogleAccount.shared
     @EnvironmentObject private var state: AppState
+    @Environment(\.nativeLook) private var native
     private var hasMail: Bool { NSWorkspace.shared.urlForApplication(withBundleIdentifier: MailMonitor.mailID) != nil }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            M3Header(title: "Gmail", symbol: "envelope.fill")
+            StateHeader(brand: .gmail, title: "Gmail", symbol: "envelope.fill")
             VStack(spacing: 10) {
-                if size.h >= 4 {
+                if size.h >= 4 && !native {
                 Image(systemName: "envelope.open.fill")
                     .font(.system(size: size.h >= 4 ? 30 : 18, weight: .bold))
                     .foregroundStyle(theme.m3.onTertiaryContainer)
@@ -425,6 +426,12 @@ struct MailClosed: View {
                         .font(theme.type.label(12, .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
                         .multilineTextAlignment(.center).lineLimit(2)
                 }
+                if native {
+                    HStack(spacing: 6) {
+                        NativeButton(title: size == .small ? "Sign in" : "Sign in with Google") { signIn() }
+                        if size != .small && hasMail { NativeButton(title: "Mail", filled: false, action: MailMonitor.openMail) }
+                    }
+                } else {
                 HStack(spacing: 6) {
                     // The best source: the Gmail API through the Google sign-in.
                     M3Button(title: "Sign in with Google", symbol: "person.crop.circle", filled: true) {
@@ -432,9 +439,14 @@ struct MailClosed: View {
                     }
                     if size != .small && hasMail { M3Button(title: "Mail", symbol: "envelope", action: MailMonitor.openMail) }
                 }
+                }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    private func signIn() {
+        if account.status == .notConfigured { SettingsRouter.shared.pane = .account; state.openSettings() } else { account.signIn() }
     }
 }
 

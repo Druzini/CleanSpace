@@ -146,7 +146,7 @@ struct GoogleTasksWidget: View {
             switch store.load {
             case .signedOut:
                 VStack(alignment: .leading) {
-                    M3Header(title: "Tasks", symbol: "checkmark.circle")
+                    StateHeader(brand: .googleTasks, title: "Tasks", symbol: "checkmark.circle")
                     GoogleSignInPrompt(what: "your tasks", compact: compact)
                 }
             case .loading:
@@ -157,7 +157,7 @@ struct GoogleTasksWidget: View {
                 }
             case .failed(let message):
                 VStack(alignment: .leading) {
-                    M3Header(title: "Tasks", symbol: "checkmark.circle")
+                    StateHeader(brand: .googleTasks, title: "Tasks", symbol: "checkmark.circle")
                     WidgetEmptyState(symbol: "wifi.exclamationmark", title: message, actionTitle: "Retry", action: store.refresh)
                 }
             case .ready(let tasks):
@@ -243,7 +243,7 @@ struct DriveWidget: View {
             switch store.load {
             case .signedOut:
                 VStack(alignment: .leading) {
-                    header(nil)
+                    if native { StateHeader(brand: .googleDrive, title: "Drive", symbol: "externaldrive") } else { header(nil) }
                     GoogleSignInPrompt(what: "your recent files", compact: compact)
                 }
             case .loading:
@@ -254,7 +254,7 @@ struct DriveWidget: View {
                 }
             case .failed(let message):
                 VStack(alignment: .leading) {
-                    header(nil)
+                    if native { StateHeader(brand: .googleDrive, title: "Drive", symbol: "externaldrive") } else { header(nil) }
                     WidgetEmptyState(symbol: "wifi.exclamationmark", title: message, actionTitle: "Retry", action: store.refresh)
                 }
             case .ready(let snapshot):

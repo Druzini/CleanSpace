@@ -651,3 +651,73 @@ struct KeepNative: View {
         KeepNote(name: "notes/3", title: "Wi-Fi at the studio", body: .init(text: .init(text: "Ask Dana for the password"))),
     ]
 }
+
+// MARK: - States (signed out, errors, permissions)
+
+/// The app's logo and name over a state message, when the widget copies the app's look;
+/// the kit's header otherwise.
+struct StateHeader: View {
+    let brand: AppBrand
+    let title: String
+    let symbol: String
+    @Environment(\.nativeLook) private var native
+    @Environment(\.widgetTheme) private var theme
+
+    var body: some View {
+        if native {
+            HStack(spacing: 8) {
+                AppLogo(brand: brand, size: 20)
+                Text(title).font(.system(size: 15, weight: .medium)).foregroundStyle(theme.m3.onSurface)
+                Spacer(minLength: 0)
+            }
+            .frame(height: 32)
+        } else {
+            M3Header(title: title, symbol: symbol)
+        }
+    }
+}
+
+/// A filled capsule, as Google's and Apple's widgets draw their one button.
+struct NativeButton: View {
+    let title: String
+    var filled = true
+    let action: () -> Void
+    @Environment(\.widgetTheme) private var theme
+
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                .foregroundStyle(filled ? theme.m3.onPrimary : theme.m3.primary)
+                .padding(.horizontal, 14).frame(height: 30)
+                .background(Capsule().fill(filled ? theme.m3.primary : theme.m3.surfaceContainerHigh))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// A quiet centered message: a plain glyph, a line or two, one button.
+struct NativeMessage: View {
+    let symbol: String
+    let title: String
+    var actionTitle: String?
+    var action: (() -> Void)?
+    @Environment(\.widgetTheme) private var theme
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            VStack(spacing: 8) {
+                Image(systemName: symbol).font(.system(size: 22, weight: .regular)).foregroundStyle(theme.m3.onSurfaceVariant)
+                Text(title).font(.system(size: 12)).foregroundStyle(theme.m3.onSurfaceVariant)
+                    .multilineTextAlignment(.center).lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                if let actionTitle, let action { NativeButton(title: actionTitle, action: action).padding(.top, 2) }
+            }
+            VStack(spacing: 6) {
+                Text(title).font(.system(size: 12)).foregroundStyle(theme.m3.onSurfaceVariant)
+                    .multilineTextAlignment(.center).lineLimit(2)
+                if let actionTitle, let action { NativeButton(title: actionTitle, action: action) }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}

@@ -413,9 +413,18 @@ struct M3EmptyState: View {
     var action: (() -> Void)?
     var compact = false
     @Environment(\.widgetTheme) private var theme
+    @Environment(\.nativeLook) private var native
 
     /// Whichever fits the room: stacked and roomy, stacked and small, or side by side.
     var body: some View {
+        if native {
+            NativeMessage(symbol: symbol, title: title, actionTitle: actionTitle, action: action)
+        } else {
+            kit
+        }
+    }
+
+    private var kit: some View {
         ViewThatFits(in: .vertical) {
             if !compact { stacked(big: true) }
             stacked(big: false)
