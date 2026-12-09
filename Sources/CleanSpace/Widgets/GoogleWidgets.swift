@@ -205,7 +205,10 @@ struct GoogleTasksWidget: View {
         guard !t.done, let due = t.dueDate else { return "" }
         if Calendar.current.isDateInToday(due) { return "Today" }
         if Calendar.current.isDateInTomorrow(due) { return "Tomorrow" }
-        return due.formatted(.dateTime.day().month(.abbreviated))
+        // Show the year when it isn't this one, so "11 Oct" next year isn't read as overdue.
+        let sameYear = Calendar.current.isDate(due, equalTo: Date(), toGranularity: .year)
+        return sameYear ? due.formatted(.dateTime.day().month(.abbreviated))
+                        : due.formatted(.dateTime.day().month(.abbreviated).year())
     }
 
     static let sample = [

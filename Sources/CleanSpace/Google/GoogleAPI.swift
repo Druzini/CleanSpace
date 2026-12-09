@@ -89,7 +89,14 @@ struct GoogleTask: Identifiable, Hashable, Decodable {
 
     var done: Bool { status == "completed" }
     /// Google keeps only the date of a due time (always midnight UTC).
-    var dueDate: Date? { due.flatMap(GoogleAPIDates.parse) }
+    /// Google stores a task's due day as UTC midnight; read it as that day in local time,
+    /// so it doesn't slip to the day before west of Greenwich.
+    var dueDate: Date? {
+        guard let utc = due.flatMap(GoogleAPIDates.parse) else { return nil }
+        var gmt = Calendar(identifier: .gregorian)
+        gmt.timeZone = TimeZone(identifier: "UTC")!
+        return Calendar.current.date(from: gmt.dateComponents([.year, .month, .day], from: utc))
+    }
 }
 
 enum TasksAPI {

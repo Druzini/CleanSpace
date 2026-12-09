@@ -36,6 +36,12 @@ struct GoogleAuthTests {
 }
 
 struct GoogleDataTests {
+    @Test func dueDayIsTheSameDayInLocalTime() {
+        let t = GoogleTask(id: "1", title: "x", status: "needsAction", due: "2026-12-13T00:00:00.000Z")
+        let c = Calendar.current.dateComponents([.year, .month, .day, .hour], from: t.dueDate!)
+        #expect(c.year == 2026 && c.month == 12 && c.day == 13 && c.hour == 0)
+    }
+
     @Test func openTasksComeFirstSoonestDueFirst() {
         let tasks = [
             GoogleTask(id: "a", title: "Done one", status: "completed"),

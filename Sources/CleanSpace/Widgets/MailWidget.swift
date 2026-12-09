@@ -460,7 +460,7 @@ struct MailContent: View {
 
     private var header: some View {
         M3Header(title: title, symbol: "envelope.fill") {
-            if snapshot.unread > 0 { M3Chip(text: "\(snapshot.unread) new") }
+            if snapshot.unread > 0 { M3Chip(text: "\(snapshot.unread > 99 ? "99+" : String(snapshot.unread)) new") }
         }
         .contentShape(Rectangle())
         .onTapGesture(perform: openInbox)
