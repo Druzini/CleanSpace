@@ -522,7 +522,9 @@ final class KeepStore: ObservableObject {
     func refresh() {
         let account = GoogleAccount.shared
         guard account.isSignedIn else { notes = nil; problem = nil; return }
-        guard account.allows(Self.scope) else { problem = .needsAccess; return }
+        // Google never offers the Keep scope on its consent screen, so unless a grant
+        // already includes it there is nothing to ask for.
+        guard account.grantedScopes?.contains(Self.scope) == true else { problem = .notAvailable; return }
         Task {
             do {
                 notes = try await KeepAPI.notes()
@@ -577,7 +579,8 @@ struct KeepWidget: View {
             WidgetEmptyState(symbol: "switch.2", title: "Turn on the Keep API in your Google Cloud project",
                              actionTitle: "Open", action: { KeepNative.open("https://console.cloud.google.com/apis/library/keep.googleapis.com") })
         case .notAvailable:
-            WidgetEmptyState(symbol: "exclamationmark.triangle", title: "Google doesn't offer Keep notes to this account",
+            WidgetEmptyState(symbol: "exclamationmark.triangle",
+                             title: "Google only lets Workspace organizations read Keep notes through its API",
                              actionTitle: "Open Keep", action: { KeepNative.open("https://keep.google.com/") })
         case .other(let m):
             WidgetEmptyState(symbol: "wifi.exclamationmark", title: m, actionTitle: "Retry", action: store.refresh)

@@ -28,8 +28,8 @@ final class GoogleAccount: ObservableObject {
         "https://www.googleapis.com/auth/gmail.readonly",
         "https://www.googleapis.com/auth/tasks",
         "https://www.googleapis.com/auth/drive.metadata.readonly",
-        // Keep has no read-only scope.
-        "https://www.googleapis.com/auth/keep",
+        // Not Keep: Google refuses its scope on consent screens ("cannot be shown");
+        // the Keep API is only for Workspace admins through domain-wide delegation.
     ]
 
     /// The OAuth client from Google Cloud (type "Desktop app"). Google says a
