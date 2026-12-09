@@ -16,7 +16,11 @@ enum GoogleAPI {
         }
         let (data, response) = try await URLSession.shared.data(for: r)
         let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(code) else { throw GoogleError.http(code, String(data: data, encoding: .utf8) ?? "") }
+        guard (200..<300).contains(code) else {
+            let body = String(data: data, encoding: .utf8) ?? ""
+            Log.app.error("google api \(code) \(u.path, privacy: .public): \(body.prefix(300), privacy: .public)")
+            throw GoogleError.http(code, body)
+        }
         return data
     }
 

@@ -32,19 +32,35 @@ final class GoogleAccount: ObservableObject {
 
     /// The OAuth client from Google Cloud (type "Desktop app"). Google says a
     /// desktop client's secret is not confidential; it's still kept off disk in plain files.
+    /// A client typed in Settings wins; otherwise the one bundled at build time.
     var clientID: String {
-        get { UserDefaults.standard.string(forKey: "google.clientID") ?? "" }
+        get {
+            let custom = UserDefaults.standard.string(forKey: "google.clientID") ?? ""
+            return custom.isEmpty ? (Self.bundled?.id ?? "") : custom
+        }
         set { UserDefaults.standard.set(newValue.trimmingCharacters(in: .whitespacesAndNewlines), forKey: "google.clientID"); refreshStatus() }
     }
 
     var clientSecret: String {
-        get { Keychain.get("clientSecret") ?? "" }
+        get {
+            if UserDefaults.standard.string(forKey: "google.clientID")?.isEmpty == false {
+                return Keychain.get("clientSecret") ?? ""
+            }
+            return Self.bundled?.secret ?? Keychain.get("clientSecret") ?? ""
+        }
         set {
             let v = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
             if v.isEmpty { Keychain.delete("clientSecret") } else { Keychain.set(v, for: "clientSecret") }
             refreshStatus()
         }
     }
+
+    /// Config/google-client.json, copied into the app by scripts/build-app.sh.
+    static let bundled: (id: String, secret: String)? = {
+        guard let url = Bundle.main.url(forResource: "google-client", withExtension: "json"),
+              let data = try? Data(contentsOf: url) else { return nil }
+        return try? client(fromJSON: data)
+    }()
 
     var isSignedIn: Bool { if case .signedIn = status { true } else { false } }
 
@@ -89,7 +105,7 @@ final class GoogleAccount: ObservableObject {
                 .init(name: "access_type", value: "offline"),
                 .init(name: "prompt", value: "consent"),
             ]
-            NSWorkspace.shared.open(c.url!)
+            Self.openInChrome(c.url!)
             server.onRequest = { [weak self] query in
                 Task { @MainActor in
                     guard let self else { return }
@@ -102,6 +118,18 @@ final class GoogleAccount: ObservableObject {
                     await self.exchange(code: code, verifier: verifier, redirect: redirect)
                 }
             }
+        }
+    }
+
+    /// Google's sign-in page in Chrome, where the user is already signed in
+    /// to Google; the default browser when Chrome isn't installed.
+    private static func openInChrome(_ url: URL) {
+        let ws = NSWorkspace.shared
+        guard let chrome = ws.urlForApplication(withBundleIdentifier: "com.google.Chrome") else { ws.open(url); return }
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = true
+        ws.open([url], withApplicationAt: chrome, configuration: config) { _, error in
+            if error != nil { DispatchQueue.main.async { ws.open(url) } }
         }
     }
 
@@ -136,8 +164,29 @@ final class GoogleAccount: ObservableObject {
             NotificationCenter.default.post(name: .googleAccountChanged, object: nil)
             MailMonitor.shared.refresh()
         } catch {
+            if case GoogleError.http(let c, let body) = error {
+                Log.app.error("google token \(c): \(body.prefix(300), privacy: .public)")
+            }
             status = .failed(error.localizedDescription)
         }
+    }
+
+    /// The ID and secret from the client JSON Google Cloud Console downloads
+    /// (`{"installed": {...}}` for desktop clients, `{"web": {...}}` otherwise).
+    nonisolated static func client(fromJSON data: Data) throws -> (id: String, secret: String) {
+        struct File: Decodable {
+            struct Client: Decodable { var client_id: String; var client_secret: String? }
+            var installed: Client?
+            var web: Client?
+        }
+        guard let file = try? JSONDecoder().decode(File.self, from: data), let c = file.installed ?? file.web,
+              !c.client_id.isEmpty else {
+            throw GoogleError.message("That isn't a Google OAuth client file.")
+        }
+        guard let secret = c.client_secret, !secret.isEmpty else {
+            throw GoogleError.message("The file has no client secret.")
+        }
+        return (c.client_id, secret)
     }
 
     /// A valid access token, refreshed when it's about to expire.

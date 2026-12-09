@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// Settings › Accounts: one Google sign-in for Gmail, Tasks and Drive.
 struct AccountsSettings: View {
@@ -6,6 +7,8 @@ struct AccountsSettings: View {
     @State private var clientID = GoogleAccount.shared.clientID
     @State private var clientSecret = GoogleAccount.shared.clientSecret
     @State private var showSetup = false
+    @State private var importing = false
+    @State private var importError: String?
 
     var body: some View {
         Form {
@@ -34,13 +37,16 @@ struct AccountsSettings: View {
             }
 
             Section {
-                DisclosureGroup("OAuth client", isExpanded: Binding(get: { showSetup || account.status == .notConfigured },
+                DisclosureGroup(GoogleAccount.bundled == nil ? "OAuth client" : "Use a different OAuth client", isExpanded: Binding(get: { showSetup || account.status == .notConfigured },
                                                                    set: { showSetup = $0 })) {
                     TextField("Client ID", text: $clientID)
                         .onSubmit { account.clientID = clientID }
                     SecureField("Client secret", text: $clientSecret)
                         .onSubmit { account.clientSecret = clientSecret }
                     HStack {
+                        Button("Import JSON…") { importing = true }
+                            .help("The client_secret JSON you downloaded from Google Cloud Console")
+                        if let importError { Text(importError).font(.caption).foregroundStyle(.red) }
                         Spacer()
                         Button("Save") {
                             account.clientID = clientID
@@ -52,7 +58,7 @@ struct AccountsSettings: View {
                         Text("One-time setup in Google Cloud Console:").bold()
                         Text("1. Create a project, then enable the Gmail, Google Tasks and Google Drive APIs.")
                         Text("2. OAuth consent screen: External, add your own address as a test user.")
-                        Text("3. Credentials › Create OAuth client ID › Desktop app. Paste its ID and secret here.")
+                        Text("3. Credentials › Create OAuth client ID › Desktop app. Download its JSON and choose Import JSON…, or paste the ID and secret.")
                         Link("Open Google Cloud Console", destination: URL(string: "https://console.cloud.google.com/apis/credentials")!)
                     }
                     .font(.caption).foregroundStyle(.secondary)
@@ -60,6 +66,21 @@ struct AccountsSettings: View {
             }
         }
         .formStyle(.grouped)
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+            importError = nil
+            do {
+                let url = try result.get()
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+                let client = try GoogleAccount.client(fromJSON: Data(contentsOf: url))
+                account.clientID = client.id
+                account.clientSecret = client.secret
+                clientID = client.id
+                clientSecret = client.secret
+            } catch {
+                importError = error.localizedDescription
+            }
+        }
     }
 
     private var statusText: String {

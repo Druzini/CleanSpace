@@ -4,6 +4,14 @@ import Testing
 @testable import CleanSpace
 
 struct GoogleAuthTests {
+    @Test func readsDownloadedClientJSON() throws {
+        let json = #"{"installed":{"client_id":"abc.apps.googleusercontent.com","client_secret":"shh","redirect_uris":["http://localhost"]}}"#
+        let c = try GoogleAccount.client(fromJSON: Data(json.utf8))
+        #expect(c.id == "abc.apps.googleusercontent.com")
+        #expect(c.secret == "shh")
+        #expect(throws: GoogleError.self) { try GoogleAccount.client(fromJSON: Data(#"{"foo":1}"#.utf8)) }
+    }
+
     @Test func redirectQueryIsParsed() {
         let q = GoogleAccount.query(fromRequestLine: "GET /?state=abc&code=4%2F0Ab-xyz&scope=email HTTP/1.1")
         #expect(q["state"] == "abc")

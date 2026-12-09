@@ -28,6 +28,9 @@ lipo -create \
 
 cp "Sources/$APP_NAME/Resources/Info.plist" "$APP/Contents/Info.plist"
 [ -f "Assets/AppIcon.icns" ] && cp "Assets/AppIcon.icns" "$APP/Contents/Resources/"
+# The Google OAuth client (Desktop app) ships inside the bundle so Sign in with
+# Google works with no setup. The file is git-ignored; see Config/README.
+[ -f "Config/google-client.json" ] && cp "Config/google-client.json" "$APP/Contents/Resources/google-client.json"
 
 if [ -z "${SIGN_ID:-}" ] && security find-identity -v -p codesigning | grep -q "CleanSpace Development"; then
   SIGN_ID="CleanSpace Development"
