@@ -353,10 +353,25 @@ enum SnapshotTool {
                                                                               color: Color(hex: "#7B3FA0"))))
                                 card(.nowPlaying, .small, AnyView(MediaNative(track: ytm, size: .small)))
                             }
+                            HStack(alignment: .top, spacing: 16) {
+                                let wx = WeatherReport.sample(place: "Tel Aviv", now: now)
+                                let rem = [
+                                    ReminderRow(id: "1", title: "Call the dentist", due: now.addingTimeInterval(-3 * 3600), color: .orange),
+                                    ReminderRow(id: "2", title: "Pick up the dry cleaning", due: now.addingTimeInterval(4 * 3600), color: .orange),
+                                    ReminderRow(id: "3", title: "Pay the electricity bill", due: now.addingTimeInterval(day), hasTime: false, color: .blue),
+                                    ReminderRow(id: "4", title: "Water the plants", due: nil, color: .blue),
+                                    ReminderRow(id: "5", title: "Book a table for Friday", due: nil, color: .purple)]
+                                card(.weather, .small, AnyView(WeatherNative(report: wx, size: .small, now: now)))
+                                card(.weather, .medium, AnyView(WeatherNative(report: wx, size: .medium, now: now)))
+                                card(.weather, .large, AnyView(WeatherNative(report: wx, size: .large, now: now)))
+                                card(.weather, .tall, AnyView(WeatherNative(report: wx, size: .tall, now: now)))
+                                card(.reminders, .small, AnyView(RemindersNative(reminders: rem, size: .small, now: now)))
+                                card(.reminders, .medium, AnyView(RemindersNative(reminders: rem, size: .medium, now: now)))
+                            }
                         }
                         .padding(24)
                     }.injecting(state)
-                    if let rep = render(sheet, size: CGSize(width: 1760, height: 1520), wait: 3) {
+                    if let rep = render(sheet, size: CGSize(width: 1760, height: 2000), wait: 3) {
                         write(rep, to: options.out.appendingPathComponent("google-\(styleID).png"))
                         print("✓ google-\(styleID)")
                     }

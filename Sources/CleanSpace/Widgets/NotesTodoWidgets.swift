@@ -334,8 +334,18 @@ struct RemindersWidget: View {
     @ObservedObject private var service = EventService.shared
     /// Ticked a moment ago: shown checked for a beat before it leaves the list.
     @State private var completing: Set<String> = []
+    @Environment(\.nativeLook) private var native
 
     var body: some View {
+        if native && service.hasReminders {
+            RemindersNative(reminders: service.reminders, size: widget.size, completing: completing, complete: complete)
+                .task { service.refreshStatus(); service.refreshReminders() }
+        } else {
+            classic
+        }
+    }
+
+    private var classic: some View {
         VStack(alignment: .leading, spacing: 9) {
             M3Header(title: "Reminders", symbol: "list.bullet") {
                 if service.hasReminders, !service.reminders.isEmpty {

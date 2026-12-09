@@ -387,6 +387,7 @@ struct WeatherWidget: View {
     let widget: WidgetInstance
     @StateObject private var loader = WeatherLoader()
     @ObservedObject private var location = LocationProvider.shared
+    @Environment(\.nativeLook) private var native
 
     private var source: WeatherSource { WeatherSource(city: widget.string("city")) }
     private var fahrenheit: Bool { WeatherUnits.fahrenheit(setting: widget.string("units")) }
@@ -394,6 +395,8 @@ struct WeatherWidget: View {
     var body: some View {
         Group {
             switch loader.phase {
+            case .loading where native:
+                WeatherNative(report: .sample(fahrenheit: fahrenheit), size: widget.size).redacted(reason: .placeholder)
             case .loading:
                 WeatherContent(report: .sample(fahrenheit: fahrenheit), size: widget.size, stale: false)
                     .redacted(reason: .placeholder)
@@ -401,6 +404,8 @@ struct WeatherWidget: View {
                 WeatherFailureView(failure: failure,
                                    retry: { Task { await loader.load(source, fahrenheit: fahrenheit) } },
                                    useLocation: { location.requestAccess() })
+            case .loaded(let report) where native:
+                WeatherNative(report: report, size: widget.size)
             case .loaded(let report):
                 WeatherContent(report: report, size: widget.size, stale: loader.isStale,
                                locationHint: source == .automatic && location.canAsk ? { location.requestAccess() } : nil)
