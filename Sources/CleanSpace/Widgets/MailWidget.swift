@@ -142,6 +142,8 @@ final class MailMonitor: ObservableObject {
         case closed
         /// Mail refused Automation access.
         case denied
+        /// Signed in to Google, but the Gmail API answered with an error.
+        case failed(String)
     }
 
     @Published private(set) var state: State = .loading
@@ -231,9 +233,21 @@ final class MailMonitor: ObservableObject {
             } catch {
                 Log.mail.error("gmail api: \(error.localizedDescription, privacy: .public)")
                 if case .ready = self.state { return }
-                self.state = .closed
+                self.state = .failed(Self.explain(error))
             }
         }
+    }
+
+    /// A short reason a person can act on.
+    nonisolated static func explain(_ error: Error) -> String {
+        if case GoogleError.http(let code, let body) = error {
+            if code == 403 && (body.contains("has not been used") || body.contains("is disabled")) {
+                return "The Gmail API is off in your Google Cloud project"
+            }
+            if code == 401 || code == 403 { return "Google refused access (\(code))" }
+            return "Gmail answered with error \(code)"
+        }
+        return (error as? URLError) != nil ? "No connection to Gmail" : error.localizedDescription
     }
 
     // MARK: Actions
@@ -356,6 +370,12 @@ struct MailWidget: View {
                 MailContent(snapshot: snapshot.filtered(gmailOnly: !widget.bool("allMail", false)), size: widget.size, variant: variant)
             case .closed:
                 MailClosed(size: widget.size)
+            case .failed(let message):
+                VStack(alignment: .leading) {
+                    M3Header(title: "Gmail", symbol: "envelope.fill")
+                    M3EmptyState(symbol: "exclamationmark.triangle.fill", title: message, actionTitle: "Try Again",
+                                 action: { monitor.refresh() }, compact: widget.size == .small)
+                }
             case .denied:
                 VStack(alignment: .leading) {
                     M3Header(title: "Gmail", symbol: "envelope.fill")

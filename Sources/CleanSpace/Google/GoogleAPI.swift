@@ -36,6 +36,7 @@ enum GoogleAPI {
 enum GmailAPI {
     struct List: Decodable { var messages: [Ref]?; struct Ref: Decodable { var id: String; var threadId: String } }
     struct Label: Decodable { var messagesUnread: Int? }
+    struct Threads: Decodable { var threads: [Ref]?; struct Ref: Decodable { var id: String } }
     struct Message: Decodable {
         var id: String
         var threadId: String
@@ -53,8 +54,9 @@ enum GmailAPI {
     @MainActor
     static func snapshot(email: String) async throws -> MailSnapshot {
         let base = "https://gmail.googleapis.com/gmail/v1/users/me"
-        let label = try await GoogleAPI.get("\(base)/labels/INBOX", as: Label.self)
         let q = GoogleAPI.encode("is:unread in:inbox category:primary")
+        // Count unread Primary conversations, like Gmail's own Primary tab, not the whole inbox.
+        let threads = try await GoogleAPI.get("\(base)/threads?q=\(q)&maxResults=500&fields=threads/id", as: Threads.self)
         let list = try await GoogleAPI.get("\(base)/messages?q=\(q)&maxResults=8", as: List.self)
         var messages: [MailMessage] = []
         for ref in list.messages ?? [] {
@@ -64,7 +66,7 @@ enum GmailAPI {
         }
         messages.sort { $0.received > $1.received }
         return MailSnapshot(source: .gmailAPI(email),
-                            accounts: [MailAccount(name: email, server: "gmail.com", unread: label.messagesUnread ?? messages.count)],
+                            accounts: [MailAccount(name: email, server: "gmail.com", unread: threads.threads?.count ?? messages.count)],
                             messages: messages)
     }
 
