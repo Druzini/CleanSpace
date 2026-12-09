@@ -33,11 +33,19 @@ final class SettingsWindowController {
 
     func show(state: AppState) {
         if window == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 460),
-                                  styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            // Like System Settings: full-height sidebar under a unified toolbar.
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 620),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                  backing: .buffered, defer: false)
             window.title = "CleanSpace Settings"
+            window.titlebarAppearsTransparent = true
+            window.toolbar = NSToolbar(identifier: "settings")
+            window.toolbarStyle = .unified
             window.isReleasedWhenClosed = false
-            window.contentView = NSHostingView(rootView: SettingsView().injecting(state))
+            window.contentMinSize = NSSize(width: 760, height: 560)
+            window.setFrameAutosaveName("CleanSpaceSettings")
+            window.contentViewController = NSHostingController(rootView: SettingsView().injecting(state))
+            window.setContentSize(NSSize(width: 780, height: 620))
             window.center()
             self.window = window
         }

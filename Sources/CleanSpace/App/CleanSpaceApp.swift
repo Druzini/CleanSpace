@@ -147,6 +147,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.settingsWindow.show(state: self.state)
         }
         state.runSetup = { [weak self] in self?.showSetup() }
+        // `--open-settings[=pane]` opens Settings at launch (for development and screenshots).
+        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--open-settings") }) {
+            let name = arg.split(separator: "=").dropFirst().first.map(String.init) ?? ""
+            SettingsRouter.shared.pane = SettingsPane(rawValue: name) ?? .general
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.state.openSettings() }
+        }
         state.takeover.onChange = { [weak self] in
             self?.syncDock()
             self?.state.applySystemSide()

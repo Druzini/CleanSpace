@@ -428,7 +428,7 @@ struct MailClosed: View {
                 HStack(spacing: 6) {
                     // The best source: the Gmail API through the Google sign-in.
                     M3Button(title: "Sign in with Google", symbol: "person.crop.circle", filled: true) {
-                        if account.status == .notConfigured { state.openSettings() } else { account.signIn() }
+                        if account.status == .notConfigured { SettingsRouter.shared.pane = .account; state.openSettings() } else { account.signIn() }
                     }
                     if size != .small && hasMail { M3Button(title: "Mail", symbol: "envelope", action: MailMonitor.openMail) }
                 }

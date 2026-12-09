@@ -12,32 +12,51 @@ struct AccountsSettings: View {
 
     var body: some View {
         Form {
+            SettingsPaneHeader(pane: .account)
             Section {
                 HStack(spacing: 12) {
-                    Image(systemName: "person.crop.circle.fill").font(.system(size: 34)).foregroundStyle(.blue)
+                    ZStack {
+                        Circle().fill(LinearGradient(colors: [Color(white: 0.78), Color(white: 0.6)], startPoint: .top, endPoint: .bottom))
+                        if case .signedIn(let email) = account.status {
+                            Text(String(email.prefix(1)).uppercased()).font(.system(size: 20, weight: .semibold)).foregroundStyle(.white)
+                        } else {
+                            Image(systemName: "person.fill").font(.system(size: 20)).foregroundStyle(.white)
+                        }
+                    }
+                    .frame(width: 44, height: 44)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Google account").font(.headline)
-                        Text(statusText).font(.callout).foregroundStyle(.secondary)
+                        Text(accountTitle).font(.system(size: 13, weight: .semibold))
+                        Text(statusText).font(.system(size: 12)).foregroundStyle(.secondary)
                     }
                     Spacer()
                     switch account.status {
                     case .signedIn:
-                        Button("Sign Out", role: .destructive) { account.signOut() }
+                        Button("Sign Out…") { account.signOut() }
                     case .signingIn:
                         ProgressView().controlSize(.small)
                         Button("Cancel") { account.signOut() }
                     case .notConfigured:
                         EmptyView()
                     default:
-                        Button("Sign In with Google") { account.signIn() }.buttonStyle(.borderedProminent)
+                        Button("Sign In…") { account.signIn() }.buttonStyle(.borderedProminent)
                     }
                 }
-                Text("Used by the Gmail, Google Tasks and Drive widgets. CleanSpace only reads your mail and Drive file names; it can check off and add tasks. Tokens stay in your Keychain.")
-                    .font(.caption).foregroundStyle(.secondary)
+                .padding(.vertical, 4)
             }
 
             Section {
-                DisclosureGroup(GoogleAccount.bundled == nil ? "OAuth client" : "Use a different OAuth client", isExpanded: Binding(get: { showSetup || account.status == .notConfigured },
+                serviceRow(.gmail, "Gmail", "Unread mail in your Primary inbox")
+                serviceRow(.googleCalendar, "Google Calendar", "Through the Calendar app on your Mac")
+                serviceRow(.googleTasks, "Google Tasks", "Check off and add tasks")
+                serviceRow(.googleDrive, "Google Drive", "Recent files and storage")
+            } header: {
+                Text("Used on your desktop")
+            } footer: {
+                Text("CleanSpace only reads your mail and Drive file names, and can check off and add tasks. Your sign-in stays in the Keychain.")
+            }
+
+            Section {
+                DisclosureGroup(GoogleAccount.bundled == nil ? "OAuth client" : "Advanced: use a different OAuth client", isExpanded: Binding(get: { showSetup || account.status == .notConfigured },
                                                                    set: { showSetup = $0 })) {
                     TextField("Client ID", text: $clientID)
                         .onSubmit { account.clientID = clientID }
@@ -83,12 +102,36 @@ struct AccountsSettings: View {
         }
     }
 
+    private var accountTitle: String {
+        if case .signedIn(let email) = account.status { return email }
+        return "Google Account"
+    }
+
+    private func serviceRow(_ brand: AppBrand, _ name: String, _ detail: String) -> some View {
+        HStack(spacing: 10) {
+            AppLogo(brand: brand, size: 22)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name)
+                Text(detail).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+            Spacer()
+            if brand == .googleCalendar {
+                Button("Open Internet Accounts") {
+                    NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Internet-Accounts-Settings.extension")!)
+                }
+                .controlSize(.small)
+            } else if account.isSignedIn {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            }
+        }
+    }
+
     private var statusText: String {
         switch account.status {
         case .notConfigured: "Add an OAuth client below to connect."
         case .signedOut: "Not signed in."
         case .signingIn: "Finish signing in in your browser…"
-        case .signedIn(let email): "Signed in as \(email)"
+        case .signedIn: "Signed in with Google"
         case .failed(let message): message
         }
     }

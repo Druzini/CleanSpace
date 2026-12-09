@@ -118,7 +118,7 @@ struct GoogleSignInPrompt: View {
         switch account.status {
         case .notConfigured:
             WidgetEmptyState(symbol: "person.crop.circle.badge.plus", title: compact ? "Connect Google" : "Connect your Google account to see \(what)",
-                             actionTitle: "Set Up", action: { state.openSettings() })
+                             actionTitle: "Set Up", action: { SettingsRouter.shared.pane = .account; state.openSettings() })
         case .signingIn:
             WidgetEmptyState(symbol: "hourglass", title: "Finish signing in in your browser")
         case .failed(let message):

@@ -263,6 +263,16 @@ enum SnapshotTool {
                         print("✓ mail")
                     }
                 }
+                // The Settings window, a few panes.
+                for pane in [SettingsPane.general, .account, .styles, .dock] {
+                    SettingsRouter.shared.pane = pane
+                    let view = SettingsView().injecting(state).background(Color(nsColor: .windowBackgroundColor))
+                    if let rep = render(view, size: CGSize(width: 780, height: 620), wait: 0.8) {
+                        write(rep, to: options.out.appendingPathComponent("settings-\(pane.rawValue).png"))
+                        print("✓ settings-\(pane.rawValue)")
+                    }
+                }
+                SettingsRouter.shared.pane = .general
                 // Google's widgets drawn like the official ones, on a light and a dark desktop.
                 for brand in AppBrand.allCases { _ = AppLogoStore.shared.image(brand) }
                 for styleID in ["work", "focus"] {

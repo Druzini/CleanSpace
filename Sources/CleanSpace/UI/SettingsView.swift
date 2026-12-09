@@ -1,18 +1,198 @@
 import SwiftUI
 
-struct SettingsView: View {
-    var body: some View {
-        TabView {
-            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
-            StylesSettings().tabItem { Label("Styles", systemImage: "paintpalette") }
-            DockSettings().tabItem { Label("Dock", systemImage: "dock.rectangle") }
-            WorkspacesSettings().tabItem { Label("Workspaces", systemImage: "square.stack.3d.up") }
-            AccountsSettings().tabItem { Label("Accounts", systemImage: "person.crop.circle") }
-            CleanupSettings().tabItem { Label("Cleanup", systemImage: "wand.and.stars") }
-            LicenseSettings().tabItem { Label("License", systemImage: "key") }
-            DiagnosticsSettings().tabItem { Label("Diagnostics", systemImage: "stethoscope") }
+/// The Settings window, laid out like macOS System Settings: a searchable
+/// sidebar with the account on top and colored icons, and a detail pane that
+/// opens with the section's icon, name and a line about it.
+enum SettingsPane: String, CaseIterable, Identifiable {
+    case account, general, styles, dock, workspaces, cleanup, license, diagnostics
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .account: "Google Account"
+        case .general: "General"
+        case .styles: "Styles & Wallpaper"
+        case .dock: "Dock & Desktop"
+        case .workspaces: "Workspaces"
+        case .cleanup: "Cleanup"
+        case .license: "License"
+        case .diagnostics: "Diagnostics"
         }
-        .frame(width: 680, height: 520)
+    }
+
+    var symbol: String {
+        switch self {
+        case .account: "person.crop.circle.fill"
+        case .general: "gearshape.fill"
+        case .styles: "paintpalette.fill"
+        case .dock: "dock.rectangle"
+        case .workspaces: "square.stack.3d.up.fill"
+        case .cleanup: "wand.and.stars"
+        case .license: "key.fill"
+        case .diagnostics: "stethoscope"
+        }
+    }
+
+    /// System Settings' icon tile colors.
+    var color: Color {
+        switch self {
+        case .account: Color(red: 0.26, green: 0.52, blue: 0.96)
+        case .general: Color(white: 0.55)
+        case .styles: Color(red: 0.69, green: 0.32, blue: 0.87)
+        case .dock: Color(white: 0.2)
+        case .workspaces: Color(red: 0.2, green: 0.47, blue: 0.96)
+        case .cleanup: Color(red: 0.98, green: 0.58, blue: 0.0)
+        case .license: Color(red: 0.2, green: 0.73, blue: 0.35)
+        case .diagnostics: Color(red: 0.95, green: 0.26, blue: 0.27)
+        }
+    }
+
+    var blurb: String {
+        switch self {
+        case .account: "Sign in once for Gmail, Google Calendar, Tasks and Drive on your desktop."
+        case .general: "The home screen, its widgets and the first-run setup."
+        case .styles: "Each style is a whole desktop: its wallpaper, colors and where the widgets sit."
+        case .dock: "Replace the macOS Dock and keep the desktop clean."
+        case .workspaces: "Groups of apps, tabs and window layouts you open together."
+        case .cleanup: "Tidy the Desktop and Downloads into place."
+        case .license: "Your CleanSpace license."
+        case .diagnostics: "Permissions, logs and a report for support."
+        }
+    }
+
+    /// Words a search can match besides the title.
+    var keywords: String {
+        switch self {
+        case .account: "google gmail calendar tasks drive sign in oauth"
+        case .general: "home screen widgets setup"
+        case .styles: "style wallpaper theme color font look"
+        case .dock: "dock desktop icons takeover finder"
+        case .workspaces: "workspace apps tabs browser windows layout"
+        case .cleanup: "clean downloads desktop files"
+        case .license: "license key activate"
+        case .diagnostics: "logs permissions report debug"
+        }
+    }
+}
+
+/// Which pane Settings shows; anything can send the user straight to one.
+@MainActor
+final class SettingsRouter: ObservableObject {
+    static let shared = SettingsRouter()
+    @Published var pane: SettingsPane? = .general
+}
+
+struct SettingsIcon: View {
+    let pane: SettingsPane
+    var size: CGFloat = 22
+
+    var body: some View {
+        Image(systemName: pane.symbol)
+            .font(.system(size: size * 0.55, weight: .semibold))
+            .foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous)
+                .fill(LinearGradient(colors: [pane.color.opacity(0.85), pane.color], startPoint: .top, endPoint: .bottom)))
+    }
+}
+
+struct SettingsView: View {
+    @ObservedObject private var router = SettingsRouter.shared
+    @ObservedObject private var account = GoogleAccount.shared
+    @State private var query = ""
+
+    private var panes: [SettingsPane] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let all = SettingsPane.allCases.filter { $0 != .account }
+        guard !q.isEmpty else { return all }
+        return all.filter { "\($0.title) \($0.keywords)".lowercased().contains(q) }
+    }
+
+    var body: some View {
+        NavigationSplitView {
+            List(selection: $router.pane) {
+                if query.isEmpty || SettingsPane.account.keywords.contains(query.lowercased()) {
+                    accountRow.tag(SettingsPane.account)
+                }
+                Section {
+                    ForEach(panes.filter { [.general, .styles, .dock].contains($0) }) { row($0) }
+                }
+                Section {
+                    ForEach(panes.filter { [.workspaces, .cleanup].contains($0) }) { row($0) }
+                }
+                Section {
+                    ForEach(panes.filter { [.license, .diagnostics].contains($0) }) { row($0) }
+                }
+            }
+            .listStyle(.sidebar)
+            .searchable(text: $query, placement: .sidebar, prompt: "Search")
+            .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
+        } detail: {
+            detail(router.pane ?? .general)
+                .navigationTitle((router.pane ?? .general).title)
+        }
+        .toolbar(removing: .sidebarToggle)
+        .frame(minWidth: 760, idealWidth: 780, minHeight: 560, idealHeight: 620)
+    }
+
+    private func row(_ pane: SettingsPane) -> some View {
+        Label { Text(pane.title) } icon: { SettingsIcon(pane: pane) }
+            .tag(pane)
+    }
+
+    private var accountRow: some View {
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().fill(LinearGradient(colors: [Color(white: 0.75), Color(white: 0.6)], startPoint: .top, endPoint: .bottom))
+                if case .signedIn(let email) = account.status {
+                    Text(String(email.prefix(1)).uppercased()).font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
+                } else {
+                    Image(systemName: "person.fill").font(.system(size: 18)).foregroundStyle(.white)
+                }
+            }
+            .frame(width: 36, height: 36)
+            VStack(alignment: .leading, spacing: 1) {
+                if case .signedIn(let email) = account.status {
+                    Text(email).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text("Google Account").font(.system(size: 11)).foregroundStyle(.secondary)
+                } else {
+                    Text("Sign in").font(.system(size: 13, weight: .semibold))
+                    Text("with your Google Account").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    @ViewBuilder private func detail(_ pane: SettingsPane) -> some View {
+        switch pane {
+        case .account: AccountsSettings()
+        case .general: GeneralSettings()
+        case .styles: StylesSettings()
+        case .dock: DockSettings()
+        case .workspaces: WorkspacesSettings()
+        case .cleanup: CleanupSettings()
+        case .license: LicenseSettings()
+        case .diagnostics: DiagnosticsSettings()
+        }
+    }
+}
+
+/// The top of a pane, as in System Settings: the big icon, the name, one line.
+struct SettingsPaneHeader: View {
+    let pane: SettingsPane
+
+    var body: some View {
+        Section {
+            VStack(spacing: 8) {
+                SettingsIcon(pane: pane, size: 56)
+                Text(pane.title).font(.system(size: 17, weight: .bold))
+                Text(pane.blurb).font(.system(size: 12)).foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 6)
+        }
     }
 }
 
@@ -25,6 +205,7 @@ private struct GeneralSettings: View {
 
     var body: some View {
         Form {
+            SettingsPaneHeader(pane: .general)
             Section("Home Screen") {
                 Toggle("Show CleanSpace home screen", isOn: $settings.desktopLayerEnabled)
                 Button("Edit Widgets…") { home.isEditing = true }
@@ -45,6 +226,7 @@ private struct DockSettings: View {
 
     var body: some View {
         Form {
+            SettingsPaneHeader(pane: .dock)
             Section {
                 Toggle("CleanSpace takes over the Dock & desktop", isOn: Binding(
                     get: { takeover.isEnabled },
@@ -102,28 +284,36 @@ private struct WorkspacesSettings: View {
     @State private var selection: Workspace.ID?
 
     var body: some View {
-        HSplitView {
-            List(selection: $selection) {
-                ForEach(store.workspaces) { ws in
-                    Label(ws.name, systemImage: ws.symbol).tag(ws.id)
+        NavigationStack {
+            Form {
+                SettingsPaneHeader(pane: .workspaces)
+                Section {
+                    if store.workspaces.isEmpty {
+                        Text("No workspaces yet").foregroundStyle(.secondary)
+                    }
+                    ForEach(store.workspaces) { ws in
+                        NavigationLink(value: ws.id) {
+                            Label(ws.name, systemImage: ws.symbol)
+                        }
+                        .contextMenu {
+                            Button("Delete", role: .destructive) { selection = ws.id; removeSelected() }
+                        }
+                    }
+                } header: {
+                    Text("Workspaces")
+                } footer: {
+                    HStack {
+                        Spacer()
+                        Button("Add Workspace") { addWorkspace() }
+                    }
                 }
             }
-            .frame(minWidth: 160)
-            .safeAreaInset(edge: .bottom) {
-                HStack {
-                    Button { addWorkspace() } label: { Image(systemName: "plus") }
-                    Button { removeSelected() } label: { Image(systemName: "minus") }
-                        .disabled(selection == nil)
-                    Spacer()
+            .formStyle(.grouped)
+            .navigationDestination(for: Workspace.ID.self) { id in
+                if let index = store.workspaces.firstIndex(where: { $0.id == id }) {
+                    WorkspaceEditor(workspace: $store.workspaces[index])
+                        .navigationTitle(store.workspaces[index].name)
                 }
-                .buttonStyle(.borderless).padding(8)
-            }
-
-            if let index = store.workspaces.firstIndex(where: { $0.id == selection }) {
-                WorkspaceEditor(workspace: $store.workspaces[index])
-            } else {
-                Text("Select or add a workspace").foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
     }
@@ -321,6 +511,7 @@ private struct CleanupSettings: View {
 
     var body: some View {
         Form {
+            SettingsPaneHeader(pane: .cleanup)
             Section {
                 LabeledContent("Files go to", value: cleaner.destinationRoot.path)
             }
@@ -355,6 +546,7 @@ private struct LicenseSettings: View {
 
     var body: some View {
         Form {
+            SettingsPaneHeader(pane: .license)
             LabeledContent("Status") { LicenseBadge(status: license.status) }
             if case .licensed = license.status {
                 Button("Deactivate License") { license.deactivate() }
