@@ -41,6 +41,7 @@ enum GmailAPI {
         var id: String
         var threadId: String
         var internalDate: String?
+        var snippet: String?
         var payload: Payload?
         struct Payload: Decodable { var headers: [Header]? }
         struct Header: Decodable { var name: String; var value: String }
@@ -70,11 +71,21 @@ enum GmailAPI {
                             messages: messages)
     }
 
+    /// Gmail's snippet arrives HTML-escaped ("&#39;", "&amp;").
+    static func plain(_ s: String) -> String {
+        var out = s
+        for (k, v) in [("&#39;", "'"), ("&quot;", "\""), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&amp;", "&")] {
+            out = out.replacingOccurrences(of: k, with: v)
+        }
+        return out.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     static func mailMessage(_ m: Message, account: String) -> MailMessage {
         let ms = Double(m.internalDate ?? "") ?? 0
         return MailMessage(account: account, received: Date(timeIntervalSince1970: ms / 1000), messageID: "",
                            sender: m.header("From"), subject: m.header("Subject"),
-                           link: URL(string: "https://mail.google.com/mail/u/0/#inbox/\(m.threadId)"))
+                           link: URL(string: "https://mail.google.com/mail/u/0/#inbox/\(m.threadId)"),
+                           preview: Self.plain(m.snippet ?? ""))
     }
 }
 

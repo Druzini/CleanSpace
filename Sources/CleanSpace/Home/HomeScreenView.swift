@@ -183,12 +183,15 @@ struct WidgetCard<Content: View>: View {
         let palette = CardPalette.forStyle(style)
         let tint = WidgetTint(rawValue: widget.string("tint"))?.color
         let bandColor = tint ?? palette.band(widget.kind)
-        let showBand = widget.bool("band", true)
+        // Widgets drawn like their app's own widget skip the shared band.
+        let native = widget.kind.nativeLook
+        let showBand = !native && widget.bool("band", true)
         let bandHeight: CGFloat = showBand ? (widget.size.h >= 4 ? 60 : 46) : 0
         // A picture behind the card always carries white text.
         let scheme: ColorScheme = shown != nil || palette.isDark ? .dark : .light
-        let bodyFill = palette.body(bandColor)
-        let m3 = Self.scheme(band: bandColor, body: bodyFill, dark: scheme == .dark)
+        let m3 = native ? GoogleSurface.scheme(seed: tint ?? style.seed, dark: scheme == .dark)
+                        : Self.scheme(band: bandColor, body: palette.body(bandColor), dark: scheme == .dark)
+        let bodyFill = native ? m3.surfaceContainer : palette.body(bandColor)
         let theme = WidgetTheme(look: style.look, hue: m3.primary, isLight: scheme == .light,
                                 font: style.font.design, hasBackdrop: shown != nil, m3: m3)
         let inner = CGSize(width: max(0, size.width - 2 * LookTokens.padding),
@@ -203,6 +206,7 @@ struct WidgetCard<Content: View>: View {
         .frame(width: size.width, height: size.height)
         .environment(\.widgetTheme, theme)
         .environment(\.cardHasBand, showBand)
+        .environment(\.nativeLook, native)
         .tint(theme.ink)
         .onPreferenceChange(WidgetBackdropKey.self) { backdrop = $0 }
         .overlayPreferenceValue(BandInfoKey.self) { info in

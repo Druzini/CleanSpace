@@ -263,6 +263,56 @@ enum SnapshotTool {
                         print("✓ mail")
                     }
                 }
+                // Google's widgets drawn like the official ones, on a light and a dark desktop.
+                for styleID in ["work", "focus"] {
+                    let before = state.styles.activeID
+                    state.applyStyle(styleID, animated: false)
+                    let now = Date()
+                    let card = { (kind: WidgetKind, size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: kind, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    var gmail = MailSnapshot.sample(now: now)
+                    gmail.source = .gmailAPI("me@gmail.com")
+                    let previews = ["Here are the notes from today's review, the main points are", "All checks have passed for commit 5869e9f",
+                                    "Are we still on for Friday? I booked the place on", "Your membership renews on January 12. No action",
+                                    "Fresh picks based on what you played this week", "I uploaded everything to the shared album, take"]
+                    for i in gmail.messages.indices where i < previews.count { gmail.messages[i].preview = previews[i] }
+                    let day: Double = 86_400
+                    func iso(_ d: Date) -> String { ISO8601DateFormatter().string(from: d) }
+                    let tasks = [GoogleTask(id: "1", title: "Send the invoice to Dana", status: "needsAction", due: iso(now)),
+                                 GoogleTask(id: "2", title: "Renew the car licence", status: "needsAction", due: iso(now.addingTimeInterval(4 * day))),
+                                 GoogleTask(id: "3", title: "Call the bank", status: "needsAction", due: iso(now.addingTimeInterval(-2 * day))),
+                                 GoogleTask(id: "4", title: "Buy a birthday gift", status: "needsAction"),
+                                 GoogleTask(id: "5", title: "Book flights", status: "needsAction"),
+                                 GoogleTask(id: "6", title: "Read chapter 4", status: "needsAction")]
+                    let agenda = CalendarAgenda.sample(now: now)
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: state.styles.active)
+                        VStack(alignment: .leading, spacing: 16) {
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.mail, .medium, AnyView(GmailNative(snapshot: gmail, size: .medium, now: now)))
+                                card(.tasks, .medium, AnyView(GoogleTasksNative(tasks: tasks, size: .medium)))
+                                card(.calendar, .medium, AnyView(CalendarNative(agenda: agenda, size: .medium, now: now)))
+                                card(.mail, .small, AnyView(GmailNative(snapshot: gmail, size: .small, now: now)))
+                                card(.calendar, .small, AnyView(CalendarNative(agenda: agenda, size: .small, now: now)))
+                            }
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.mail, .large, AnyView(GmailNative(snapshot: gmail, size: .large, now: now)))
+                                card(.tasks, .tall, AnyView(GoogleTasksNative(tasks: tasks, size: .tall)))
+                                card(.calendar, .large, AnyView(CalendarNative(agenda: agenda, size: .large, now: now)))
+                                card(.calendar, .tall, AnyView(CalendarNative(agenda: agenda, size: .tall, now: now)))
+                            }
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1760, height: 760), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("google-\(styleID).png"))
+                        print("✓ google-\(styleID)")
+                    }
+                    state.applyStyle(before, animated: false)
+                }
                 // Every widget in every style, one sheet per style: how each look carries the widgets' colors.
                 let activeBefore = state.styles.activeID
                 for style in state.styles.styles where style.isBuiltIn {

@@ -283,6 +283,7 @@ struct CalendarContent: View {
     var requestAccess: () -> Void = {}
     @Environment(\.widgetTheme) private var theme
     @Environment(\.cardHasBand) private var hasBand
+    @Environment(\.nativeLook) private var native
 
     private var isSmall: Bool { size.w < 4 }
     private var isLarge: Bool { size.h >= 4 }
@@ -300,7 +301,11 @@ struct CalendarContent: View {
             case .loading:
                 agendaView(CalendarAgenda.sample(now: now)).redacted(reason: .placeholder)
             case .agenda(let agenda):
-                agendaView(agenda)
+                if native && !showMonth {
+                    CalendarNative(agenda: agenda, size: size, now: now)
+                } else {
+                    agendaView(agenda)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -137,6 +137,7 @@ struct GoogleTasksWidget: View {
     @ObservedObject private var store = GoogleTasksStore.shared
     @ObservedObject private var account = GoogleAccount.shared
     @Environment(\.widgetTheme) private var theme
+    @Environment(\.nativeLook) private var native
 
     private var compact: Bool { widget.size.h <= 2 && widget.size.w <= 2 }
 
@@ -149,14 +150,22 @@ struct GoogleTasksWidget: View {
                     GoogleSignInPrompt(what: "your tasks", compact: compact)
                 }
             case .loading:
-                list(GoogleTasksWidget.sample).redacted(reason: .placeholder)
+                if native {
+                    GoogleTasksNative(tasks: GoogleTasksWidget.sample, size: widget.size).redacted(reason: .placeholder)
+                } else {
+                    list(GoogleTasksWidget.sample).redacted(reason: .placeholder)
+                }
             case .failed(let message):
                 VStack(alignment: .leading) {
                     M3Header(title: "Tasks", symbol: "checkmark.circle")
                     WidgetEmptyState(symbol: "wifi.exclamationmark", title: message, actionTitle: "Retry", action: store.refresh)
                 }
             case .ready(let tasks):
-                list(tasks)
+                if native {
+                    GoogleTasksNative(tasks: tasks, size: widget.size, toggle: store.toggle, add: store.add)
+                } else {
+                    list(tasks)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

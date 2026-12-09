@@ -129,7 +129,7 @@ final class GoogleAccount: ObservableObject {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = true
         ws.open([url], withApplicationAt: chrome, configuration: config) { _, error in
-            if error != nil { DispatchQueue.main.async { ws.open(url) } }
+            if error != nil { DispatchQueue.main.async { NSWorkspace.shared.open(url) } }
         }
     }
 

@@ -19,6 +19,8 @@ struct MailMessage: Hashable, Identifiable {
     var subject: String
     /// Where to open it when it didn't come from Mail (a Gmail web link).
     var link: URL? = nil
+    /// The first line of the body, when the source gives it (the Gmail API does).
+    var preview: String = ""
 
     /// "Noa Levi <noa@x.com>" → "Noa Levi"; a bare address stays as it is.
     var senderName: String { MailRead.displayName(sender) }
@@ -359,15 +361,24 @@ enum MailVariant: String, CaseIterable, Identifiable {
 struct MailWidget: View {
     let widget: WidgetInstance
     @ObservedObject private var monitor = MailMonitor.shared
+    @Environment(\.nativeLook) private var native
 
     var body: some View {
         let variant = MailVariant(rawValue: widget.string("variant")) ?? .tiles
         Group {
             switch monitor.state {
             case .loading:
-                MailContent(snapshot: .sample(), size: widget.size, variant: variant).redacted(reason: .placeholder)
+                if native {
+                    GmailNative(snapshot: .sample(), size: widget.size).redacted(reason: .placeholder)
+                } else {
+                    MailContent(snapshot: .sample(), size: widget.size, variant: variant).redacted(reason: .placeholder)
+                }
             case .ready(let snapshot):
-                MailContent(snapshot: snapshot.filtered(gmailOnly: !widget.bool("allMail", false)), size: widget.size, variant: variant)
+                if native {
+                    GmailNative(snapshot: snapshot.filtered(gmailOnly: !widget.bool("allMail", false)), size: widget.size)
+                } else {
+                    MailContent(snapshot: snapshot.filtered(gmailOnly: !widget.bool("allMail", false)), size: widget.size, variant: variant)
+                }
             case .closed:
                 MailClosed(size: widget.size)
             case .failed(let message):
