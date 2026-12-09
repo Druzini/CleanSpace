@@ -53,17 +53,25 @@ enum ClockZone {
 
 struct ClockWidget: View {
     let widget: WidgetInstance
+    @Environment(\.nativeLook) private var native
 
     var body: some View {
         let seconds = widget.bool("seconds", false)
         TimelineView(.periodic(from: .now, by: seconds ? 1 : 10)) { context in
-            ClockContent(date: context.date, size: widget.size,
-                         face: widget.string("face", "digital") == "analog" ? .analog : .digital,
-                         zone: ClockZone.zone(widget.string("timezone")),
-                         title: ClockZone.title(id: widget.string("timezone"), label: widget.string("label")),
-                         use24h: widget.bool("24h", true), seconds: seconds,
-                         greeting: widget.bool("greeting", true))
+            face(at: context.date, seconds: seconds)
         }
+    }
+
+    private func face(at date: Date, seconds: Bool) -> AnyView {
+        let zone = ClockZone.zone(widget.string("timezone"))
+        let title = ClockZone.title(id: widget.string("timezone"), label: widget.string("label"))
+        let content = ClockContent(date: date, size: widget.size,
+                                   face: widget.string("face", "digital") == "analog" ? .analog : .digital,
+                                   zone: zone, title: native ? nil : title,
+                                   use24h: widget.bool("24h", true), seconds: seconds,
+                                   greeting: widget.bool("greeting", true))
+        return native ? AnyView(ClockNative(date: date, zone: zone, title: title, size: widget.size, face: AnyView(content)))
+                      : AnyView(content)
     }
 
     static func greeting(hour: Int) -> String {

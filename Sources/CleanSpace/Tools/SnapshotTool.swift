@@ -264,6 +264,7 @@ enum SnapshotTool {
                     }
                 }
                 // Google's widgets drawn like the official ones, on a light and a dark desktop.
+                for brand in AppBrand.allCases { _ = AppLogoStore.shared.image(brand) }
                 for styleID in ["work", "focus"] {
                     let before = state.styles.activeID
                     state.applyStyle(styleID, animated: false)
@@ -288,6 +289,15 @@ enum SnapshotTool {
                                  GoogleTask(id: "5", title: "Book flights", status: "needsAction"),
                                  GoogleTask(id: "6", title: "Read chapter 4", status: "needsAction")]
                     let agenda = CalendarAgenda.sample(now: now)
+                    func driveFile(_ id: String, _ name: String, _ mime: String, _ ago: Double) -> DriveFile {
+                        DriveFile(id: id, name: name, mimeType: mime, modifiedTime: iso(now.addingTimeInterval(-ago)))
+                    }
+                    let drive = DriveSnapshot(files: [
+                        driveFile("1", "Quarterly report", "application/vnd.google-apps.document", 3600 * 3),
+                        driveFile("2", "Budget 2027", "application/vnd.google-apps.spreadsheet", day),
+                        driveFile("3", "Launch deck", "application/vnd.google-apps.presentation", 2 * day),
+                        driveFile("4", "Car licence.pdf", "application/pdf", 5 * day)],
+                        storage: DriveStorage(used: 573_000_000_000, limit: 2_200_000_000_000))
                     let sheet = ZStack(alignment: .topLeading) {
                         WallpaperView(style: state.styles.active)
                         VStack(alignment: .leading, spacing: 16) {
@@ -304,10 +314,24 @@ enum SnapshotTool {
                                 card(.calendar, .large, AnyView(CalendarNative(agenda: agenda, size: .large, now: now)))
                                 card(.calendar, .tall, AnyView(CalendarNative(agenda: agenda, size: .tall, now: now)))
                             }
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.drive, .medium, AnyView(DriveNative(snapshot: drive, size: .medium, now: now)))
+                                card(.drive, .large, AnyView(DriveNative(snapshot: drive, size: .large, now: now)))
+                                card(.drive, .small, AnyView(DriveNative(snapshot: drive, size: .small, now: now)))
+                                card(.clock, .small, AnyView(ClockNative(date: now, zone: .current, title: nil, size: .small,
+                                                                         face: AnyView(ClockContent(date: now, size: .small)))))
+                                card(.clock, .small, AnyView(ClockNative(date: now, zone: .current, title: "Tel Aviv", size: .small,
+                                                                         face: AnyView(ClockContent(date: now, size: .small, face: .analog)))))
+                                card(.clock, .medium, AnyView(ClockNative(date: now, zone: TimeZone(identifier: "America/New_York")!,
+                                                                          title: "New York", size: .medium,
+                                                                          face: AnyView(ClockContent(date: now, size: .medium, face: .analog,
+                                                                                                     zone: TimeZone(identifier: "America/New_York")!,
+                                                                                                     use24h: false)))))
+                            }
                         }
                         .padding(24)
                     }.injecting(state)
-                    if let rep = render(sheet, size: CGSize(width: 1760, height: 760), wait: 0.4) {
+                    if let rep = render(sheet, size: CGSize(width: 1760, height: 1120), wait: 3) {
                         write(rep, to: options.out.appendingPathComponent("google-\(styleID).png"))
                         print("✓ google-\(styleID)")
                     }

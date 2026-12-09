@@ -234,6 +234,7 @@ struct DriveWidget: View {
     @ObservedObject private var store = DriveStore.shared
     @ObservedObject private var account = GoogleAccount.shared
     @Environment(\.widgetTheme) private var theme
+    @Environment(\.nativeLook) private var native
 
     private var compact: Bool { widget.size.h <= 2 && widget.size.w <= 2 }
 
@@ -246,14 +247,18 @@ struct DriveWidget: View {
                     GoogleSignInPrompt(what: "your recent files", compact: compact)
                 }
             case .loading:
-                content(DriveWidget.sample).redacted(reason: .placeholder)
+                if native {
+                    DriveNative(snapshot: DriveWidget.sample, size: widget.size).redacted(reason: .placeholder)
+                } else {
+                    content(DriveWidget.sample).redacted(reason: .placeholder)
+                }
             case .failed(let message):
                 VStack(alignment: .leading) {
                     header(nil)
                     WidgetEmptyState(symbol: "wifi.exclamationmark", title: message, actionTitle: "Retry", action: store.refresh)
                 }
             case .ready(let snapshot):
-                content(snapshot)
+                if native { DriveNative(snapshot: snapshot, size: widget.size) } else { content(snapshot) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

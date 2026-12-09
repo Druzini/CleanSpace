@@ -9,7 +9,7 @@ extension WidgetKind {
     /// Widgets drawn like their app's official widget, with no shared card chrome.
     var nativeLook: Bool {
         switch self {
-        case .mail, .tasks, .calendar: true
+        case .mail, .tasks, .calendar, .drive, .clock: true
         default: false
         }
     }
@@ -143,7 +143,7 @@ struct GmailNative: View {
             GoogleHeader(title: tiny ? countText : (snapshot.unread > 0 ? "Inbox (\(countText))" : "Inbox"),
                          pill: tiny ? nil : ("pencil", "Compose", Self.compose),
                          onTitle: MailMonitor.openGmail) {
-                Image(systemName: "envelope").font(.system(size: 17, weight: .regular))
+                AppLogo(brand: .gmail, size: 20)
             }
             if snapshot.messages.isEmpty {
                 Spacer(minLength: 0)
@@ -216,10 +216,10 @@ struct GoogleTasksNative: View {
     var body: some View {
         let open = tasks.filter { !$0.done }
         VStack(alignment: .leading, spacing: 4) {
-            GoogleHeader(title: size.w < 4 ? "Tasks" : "My Tasks", caret: true,
+            GoogleHeader(title: size.w < 4 ? "Tasks" : "My Tasks", caret: size.w >= 4,
                          pill: ("plus", "Add a task", { adding.toggle(); focused = adding }),
                          onTitle: { NSWorkspace.shared.open(URL(string: "https://tasks.google.com/")!) },
-                         compact: size.w < 4)
+                         compact: size.w < 4) { AppLogo(brand: .googleTasks, size: 20) }
             if adding {
                 HStack(spacing: 14) {
                     Circle().strokeBorder(theme.m3.onSurfaceVariant, lineWidth: 1.6).frame(width: 20, height: 20)
@@ -301,7 +301,7 @@ struct CalendarNative: View {
             GoogleHeader(title: narrow ? now.formatted(.dateTime.weekday(.abbreviated).day())
                                        : now.formatted(.dateTime.month(.wide)),
                          pill: ("plus", "New event", Self.newEvent),
-                         onTitle: Self.openCalendar, compact: narrow)
+                         onTitle: Self.openCalendar, compact: narrow) { AppLogo(brand: .googleCalendar, size: 20) }
             if agenda.isEmpty {
                 Spacer(minLength: 0)
                 Text("Nothing planned").font(.system(size: 13)).foregroundStyle(theme.m3.onSurfaceVariant)
@@ -386,6 +386,109 @@ struct CalendarNative: View {
     static func openCalendar() {
         if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.iCal") {
             NSWorkspace.shared.openApplication(at: url, configuration: .init())
+        }
+    }
+}
+
+// MARK: - Google Drive
+
+/// Drive's widget: a search bar with the Drive logo, then suggested files as
+/// cards with their type's icon and color.
+struct DriveNative: View {
+    let snapshot: DriveSnapshot
+    let size: WidgetSize
+    var now = Date()
+    @Environment(\.widgetTheme) private var theme
+
+    private var columns: Int { size.w >= 4 ? 2 : 1 }
+    private var rows: Int { size.h >= 4 ? (columns == 2 ? 2 : 3) : 1 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) {
+                HStack(spacing: 10) {
+                    AppLogo(brand: .googleDrive, size: 20)
+                    Text(size.w >= 4 ? "Search in Drive" : "Drive")
+                        .font(.system(size: 14)).foregroundStyle(theme.m3.onSurfaceVariant).lineLimit(1)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+                .background(Capsule().fill(theme.m3.surfaceContainerHigh))
+                .contentShape(Capsule())
+                .onTapGesture { Self.open("https://drive.google.com/drive/search") }
+                if size.w >= 4 { GooglePill(symbol: "plus", help: "New document", action: { Self.open("https://docs.google.com/document/create") }) }
+            }
+            if size.w >= 4 {
+                Text("Suggested").font(.system(size: 13, weight: .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
+            }
+            let files = Array(snapshot.files.prefix(columns * rows))
+            if files.isEmpty {
+                Text("No recent files").font(.system(size: 13)).foregroundStyle(theme.m3.onSurfaceVariant)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
+                    ForEach(files) { card($0) }
+                }
+            }
+            if size.h >= 4, let s = snapshot.storage, let limit = s.limit {
+                Spacer(minLength: 0)
+                Text("\(Self.bytes(s.used)) of \(Self.bytes(limit)) used")
+                    .font(.system(size: 11.5)).foregroundStyle(theme.m3.onSurfaceVariant)
+            }
+        }
+    }
+
+    private func card(_ f: DriveFile) -> some View {
+        let color = Color(hex: f.kind.hex) ?? theme.m3.primary
+        return VStack(alignment: .leading, spacing: 0) {
+            ZStack {
+                color.opacity(theme.isLight ? 0.12 : 0.25)
+                Image(systemName: f.kind.symbol).font(.system(size: size.h >= 4 ? 30 : 22)).foregroundStyle(color)
+            }
+            .frame(height: size.h >= 4 ? 50 : 34)
+            HStack(spacing: 6) {
+                Image(systemName: f.kind.symbol).font(.system(size: 11)).foregroundStyle(color)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(f.name).font(.system(size: 12, weight: .medium)).foregroundStyle(theme.m3.onSurface).lineLimit(1)
+                    if let m = f.modified, size.h >= 4 {
+                        Text(m.formatted(.relative(presentation: .named))).font(.system(size: 10.5))
+                            .foregroundStyle(theme.m3.onSurfaceVariant).lineLimit(1)
+                    }
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, 7)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.m3.surfaceContainerHigh)
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .onTapGesture { if let l = f.webViewLink { Self.open(l) } }
+    }
+
+    static func bytes(_ n: Int64) -> String { ByteCountFormatter.string(fromByteCount: n, countStyle: .file) }
+    static func open(_ s: String) { if let u = URL(string: s) { NSWorkspace.shared.open(u) } }
+}
+
+// MARK: - Clock
+
+/// The clock with its app's logo and the place it shows, above the time.
+struct ClockNative: View {
+    let date: Date
+    let zone: TimeZone
+    let title: String?
+    let size: WidgetSize
+    let face: AnyView
+    @Environment(\.widgetTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 7) {
+                AppLogo(brand: .clock, size: 18)
+                Text(title ?? "Clock").font(.system(size: 13, weight: .medium)).foregroundStyle(theme.m3.onSurface).lineLimit(1)
+                Spacer(minLength: 4)
+            }
+            face
         }
     }
 }
