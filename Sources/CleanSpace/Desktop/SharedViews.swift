@@ -16,19 +16,14 @@ struct GlassPanel<Content: View>: View {
     }
 }
 
+/// The widget title row, in the Material kit's look (see `M3Header`).
 struct WidgetHeader<Accessory: View>: View {
     let title: String
     let systemImage: String
     @ViewBuilder var accessory: Accessory
 
     var body: some View {
-        HStack {
-            Label(title, systemImage: systemImage)
-                .font(Typo.header)
-                .foregroundStyle(.secondary)
-            Spacer()
-            accessory
-        }
+        M3Header(title: title, symbol: systemImage) { accessory }
     }
 }
 
@@ -47,22 +42,6 @@ struct WidgetEmptyState: View {
     var action: (() -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 6) {
-            Image(systemName: symbol)
-                .font(.system(size: 22, weight: .light))
-                .foregroundStyle(.tertiary)
-            Text(title)
-                .font(Typo.caption)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .lineLimit(3)
-                .minimumScaleFactor(0.8)
-            if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        M3EmptyState(symbol: symbol, title: title, actionTitle: actionTitle, action: action)
     }
 }

@@ -467,7 +467,7 @@ private struct TaskbarBar: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
         HStack(spacing: 0) {
-            TaskbarWeather(city: home.weatherCity)
+            TaskbarWeather(setting: home.weatherSetting)
                 .frame(width: 150, alignment: .leading)
             Spacer(minLength: 24)
             HStack(alignment: .bottom, spacing: 6) {
@@ -492,26 +492,25 @@ private struct TaskbarBar: View {
 }
 
 private struct TaskbarWeather: View {
-    let city: (city: String, fahrenheit: Bool)?
+    let setting: (source: WeatherSource, fahrenheit: Bool)
     @StateObject private var loader = WeatherLoader()
 
     var body: some View {
         HStack(spacing: 8) {
             if case .loaded(let r) = loader.phase {
-                Image(systemName: WeatherCode.describe(r.code).symbol).symbolRenderingMode(.multicolor)
+                let now = WeatherCode.describe(r.code, isDay: r.isDay)
+                Image(systemName: now.symbol).symbolRenderingMode(.multicolor)
                 VStack(alignment: .leading, spacing: 0) {
                     Text("\(Int(r.temperature.rounded()))°").font(.caption.weight(.semibold))
-                    Text(WeatherCode.describe(r.code).text).font(.caption2).foregroundStyle(.secondary)
+                    Text(now.text).font(.caption2).foregroundStyle(.secondary)
                 }
             } else {
                 Image(systemName: "cloud.sun").foregroundStyle(.secondary)
-                    .help("Add a Weather widget with a city to see it here")
             }
         }
-        .task(id: city.map { "\($0.city)|\($0.fahrenheit)" } ?? "") {
-            guard let city else { return }
+        .task(id: "\(setting.source.key)|\(setting.fahrenheit)") {
             while !Task.isCancelled {
-                await loader.load(city: city.city, fahrenheit: city.fahrenheit)
+                await loader.load(setting.source, fahrenheit: setting.fahrenheit)
                 try? await Task.sleep(for: .seconds(30 * 60))
             }
         }
@@ -523,9 +522,9 @@ private struct TaskbarTray: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            if let battery = monitor.battery {
-                Image(systemName: monitor.charging ? "battery.100.bolt" : batterySymbol(battery))
-                    .help("\(battery)%")
+            if let battery = monitor.snapshot.battery {
+                Image(systemName: battery.charging ? "battery.100.bolt" : batterySymbol(battery.percent))
+                    .help("\(battery.percent)% · \(battery.line)")
             }
             TimelineView(.everyMinute) { context in
                 VStack(alignment: .trailing, spacing: 0) {
@@ -535,6 +534,7 @@ private struct TaskbarTray: View {
             }
         }
         .onAppear { monitor.start() }
+        .onDisappear { monitor.stop() }
     }
 
     private func batterySymbol(_ level: Int) -> String {

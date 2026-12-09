@@ -9,39 +9,54 @@ struct StylesSettings: View {
     @State private var selection: String?
 
     var body: some View {
-        HSplitView {
-            List(selection: $selection) {
-                ForEach(styles.styles) { style in
-                    HStack {
-                        Label(style.name, systemImage: style.symbol)
-                        Spacer()
-                        if style.id == styles.activeID {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(.tint)
+        NavigationStack {
+            Form {
+                SettingsPaneHeader(pane: .styles)
+                Section {
+                    ForEach(styles.styles) { style in
+                        NavigationLink(value: style.id) {
+                            HStack(spacing: 10) {
+                                Image(systemName: style.symbol)
+                                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(.white)
+                                    .frame(width: 26, height: 26)
+                                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(style.seed))
+                                Text(style.name)
+                                Spacer()
+                                if style.id == styles.activeID {
+                                    Text("In use").foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                        .contextMenu {
+                            Button("Use This Style") { state.applyStyle(style.id) }
+                            Button("Duplicate") { selection = style.id; duplicateSelected() }
+                            if !style.isBuiltIn {
+                                Button("Delete", role: .destructive) { selection = style.id; deleteSelected() }
+                            }
                         }
                     }
-                    .tag(style.id)
+                } header: {
+                    Text("Styles")
+                } footer: {
+                    HStack {
+                        Spacer()
+                        Button("Duplicate Current Style") { selection = styles.activeID; duplicateSelected() }
+                    }
                 }
             }
-            .frame(minWidth: 170, maxWidth: 210)
-            .safeAreaInset(edge: .bottom) {
-                HStack {
-                    Button { duplicateSelected() } label: { Image(systemName: "plus.square.on.square") }
-                        .help("Duplicate style")
-                    Button { deleteSelected() } label: { Image(systemName: "minus") }
-                        .disabled(styles.style(selection ?? "")?.isBuiltIn ?? true)
-                        .help("Delete style")
-                    Spacer()
+            .formStyle(.grouped)
+            .navigationDestination(for: String.self) { id in
+                if let index = styles.styles.firstIndex(where: { $0.id == id }) {
+                    StyleEditor(style: $styles.styles[index])
+                        .navigationTitle(styles.styles[index].name)
+                        .toolbar {
+                            if id != styles.activeID {
+                                Button("Use Style") { state.applyStyle(id) }
+                            }
+                        }
                 }
-                .buttonStyle(.borderless).padding(8)
-            }
-
-            if let id = selection, let index = styles.styles.firstIndex(where: { $0.id == id }) {
-                StyleEditor(style: $styles.styles[index])
-            } else {
-                Text("Select a style").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .onAppear { selection = selection ?? styles.activeID }
     }
 
     private func duplicateSelected() {

@@ -15,6 +15,7 @@ struct DiagnosticsSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Form {
+                SettingsPaneHeader(pane: .diagnostics)
                 Section("Takeover") {
                     row("Takeover", takeover.isEnabled ? "On" : "Off")
                     row("macOS settings changed", takeover.hasPendingBackup ? "Yes (backup saved)" : "No")

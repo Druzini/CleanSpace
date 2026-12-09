@@ -133,7 +133,7 @@ enum StylePresets {
     /// be placed (a very small screen) are left out.
     static func layout(for id: String, columns c: Int, rows r: Int) -> [WidgetInstance] {
         let anchored = anchoredLayout(for: id)
-        if anchored.isEmpty { return fillLayout(columns: c, rows: r) }
+        if anchored.isEmpty { return fillLayout(kinds: id == "work" ? workKinds : HomeStore.defaultKinds, columns: c, rows: r) }
         var kept: [WidgetInstance] = []
         for w in HomeGrid.resolved(anchored, columns: c, rows: r)
         where HomeGrid.fits(w.rect, columns: c, rows: r) && HomeGrid.isFree(w.rect, among: kept) {
@@ -187,9 +187,12 @@ enum StylePresets {
     }
 
     /// Default widgets placed row by row from the top-left, anchored where they land.
-    private static func fillLayout(columns c: Int, rows r: Int) -> [WidgetInstance] {
+    /// Work is Google-first: mail, the day, tasks and files before the rest.
+    static let workKinds: [WidgetKind] = [.mail, .calendar, .tasks, .drive, .clock, .weather, .notes, .system]
+
+    private static func fillLayout(kinds: [WidgetKind], columns c: Int, rows r: Int) -> [WidgetInstance] {
         var placed: [WidgetInstance] = []
-        for kind in HomeStore.defaultKinds {
+        for kind in kinds {
             for size in kind.sizes {
                 if let slot = HomeGrid.firstFreeSlot(for: size, among: placed, columns: c, rows: r) {
                     var widget = WidgetInstance(kind: kind, col: slot.col, row: slot.row, size: size)

@@ -14,6 +14,8 @@ struct Workspace: Codable, Identifiable, Hashable {
     var hideOthers = true
     /// Saved window positions, restored on activation (needs Accessibility access).
     var windows: [WindowSnapshot] = []
+    /// Saved browser windows and their tabs, reopened on activation.
+    var tabs: [BrowserWindowTabs] = []
 }
 
 extension Workspace {
@@ -28,6 +30,7 @@ extension Workspace {
         links = try c.decodeIfPresent([URL].self, forKey: .links) ?? []
         hideOthers = try c.decodeIfPresent(Bool.self, forKey: .hideOthers) ?? true
         windows = try c.decodeIfPresent([WindowSnapshot].self, forKey: .windows) ?? []
+        tabs = try c.decodeIfPresent([BrowserWindowTabs].self, forKey: .tabs) ?? []
     }
 }
 
@@ -85,7 +88,7 @@ enum WorkspaceLauncher {
         workspace.links.forEach { ws.open($0) }
 
         if workspace.hideOthers {
-            let keep = Set(workspace.apps)
+            let keep = Set(workspace.apps + workspace.tabs.map(\.browser))
             for app in ws.runningApplications where app.activationPolicy == .regular {
                 guard let id = app.bundleIdentifier, !keep.contains(id),
                       id != Bundle.main.bundleIdentifier, id != "com.apple.finder" else { continue }
@@ -93,8 +96,13 @@ enum WorkspaceLauncher {
             }
         }
 
-        if !workspace.windows.isEmpty {
-            Task { await WindowManager.restore(workspace.windows) }
+        let tabs = workspace.tabs, windows = workspace.windows
+        if !tabs.isEmpty || !windows.isEmpty {
+            Task {
+                // Tabs first, so their windows exist when the layout is put back.
+                if !tabs.isEmpty { await BrowserTabs.restoreAsync(tabs) }
+                if !windows.isEmpty { await WindowManager.restore(windows) }
+            }
         }
     }
 

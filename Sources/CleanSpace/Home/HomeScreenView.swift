@@ -171,23 +171,73 @@ struct WidgetCard<Content: View>: View {
     let size: CGSize
     @ViewBuilder var content: Content
     @EnvironmentObject private var styles: StyleStore
+    @State private var backdrop: WidgetBackdrop?
 
     var body: some View {
         let style = styles.active
         let tokens = LookTokens(style: style)
-        let shape = RoundedRectangle(cornerRadius: tokens.cornerRadius, style: .continuous)
-        content
-            .frame(width: max(0, size.width - 2 * LookTokens.padding), height: max(0, size.height - 2 * LookTokens.padding),
-                   alignment: .topLeading)
-            .clipped()
-            .padding(LookTokens.padding)
-            .frame(width: size.width, height: size.height)
-            .background { LookSurface(look: style.look, accent: style.accent, shape: shape) }
-            .background((WidgetTint(rawValue: widget.string("tint"))?.color ?? Color.clear).opacity(0.35), in: shape)
-            .clipShape(shape)
-            .overlay { LookBorder(look: style.look, accent: style.accent, shape: shape) }
-            .shadow(color: tokens.shadowColor, radius: tokens.shadowRadius, y: tokens.shadowY)
-            .environment(\.colorScheme, tokens.scheme)
+        let shape = RoundedRectangle(cornerRadius: style.look == .neon ? 22 : 28, style: .continuous)
+        let plain = widget.bool("plain", false)
+        let shown = plain ? nil : backdrop
+        // The app-band card: a band in the app's color, a body tinted from it.
+        let palette = CardPalette.forStyle(style)
+        let tint = WidgetTint(rawValue: widget.string("tint"))?.color
+        let bandColor = tint ?? palette.band(widget.kind)
+        // Widgets drawn like their app's own widget skip the shared band.
+        let native = widget.kind.nativeLook
+        let showBand = !native && widget.bool("band", true)
+        let bandHeight: CGFloat = showBand ? (widget.size.h >= 4 ? 60 : 46) : 0
+        // A picture behind the card always carries white text.
+        let scheme: ColorScheme = shown != nil || palette.isDark ? .dark : .light
+        let m3 = native ? GoogleSurface.scheme(seed: tint ?? style.seed, dark: scheme == .dark)
+                        : Self.scheme(band: bandColor, body: palette.body(bandColor), dark: scheme == .dark)
+        let bodyFill = native ? m3.surfaceContainer : palette.body(bandColor)
+        let theme = WidgetTheme(look: style.look, hue: m3.primary, isLight: scheme == .light,
+                                font: style.font.design, hasBackdrop: shown != nil, m3: m3)
+        let inner = CGSize(width: max(0, size.width - 2 * LookTokens.padding),
+                           height: max(0, size.height - bandHeight - 2 * LookTokens.padding))
+        VStack(spacing: 0) {
+            Color.clear.frame(height: bandHeight)
+            content
+                .frame(width: inner.width, height: inner.height, alignment: .topLeading)
+                .clipped()
+                .padding(LookTokens.padding)
+        }
+        .frame(width: size.width, height: size.height)
+        .environment(\.widgetTheme, theme)
+        .environment(\.cardHasBand, showBand)
+        .environment(\.nativeLook, native)
+        .tint(theme.ink)
+        .onPreferenceChange(WidgetBackdropKey.self) { backdrop = $0 }
+        .overlayPreferenceValue(BandInfoKey.self) { info in
+            if showBand {
+                VStack(spacing: 0) {
+                    CardBand(kind: widget.kind, color: bandColor, height: bandHeight, info: info, theme: theme)
+                    Spacer(minLength: 0)
+                }
+            }
+        }
+        .background {
+            if let shown {
+                BackdropView(backdrop: shown, look: style.look)
+            } else {
+                shape.fill(bodyFill)
+            }
+        }
+        .clipShape(shape)
+        .shadow(color: .black.opacity(palette.isDark ? 0.35 : 0.12), radius: palette.isDark ? 18 : 10, y: 4)
+        .environment(\.colorScheme, scheme)
+    }
+}
+
+extension WidgetCard {
+    /// Material roles seeded by the band, with surfaces matched to the card's body.
+    static func scheme(band: Color, body: Color, dark: Bool) -> MaterialScheme {
+        var m3 = MaterialScheme(seed: band, dark: dark)
+        m3.surfaceContainer = body
+        m3.surfaceContainerHigh = body.mixed(with: m3.onSurface, by: 0.07)
+        m3.surfaceContainerHighest = body.mixed(with: m3.onSurface, by: 0.13)
+        return m3
     }
 }
 
@@ -292,6 +342,10 @@ struct WidgetContent: View {
         case .pomodoro: PomodoroWidget(widget: widget)
         case .nowPlaying: NowPlayingWidget(widget: widget)
         case .games: GameLibraryWidget(widget: widget)
+        case .mail: MailWidget(widget: widget)
+        case .tasks: GoogleTasksWidget(widget: widget)
+        case .keep: KeepWidget(widget: widget)
+        case .drive: DriveWidget(widget: widget)
         }
     }
 }
@@ -389,14 +443,30 @@ private struct WidgetConfigView: View {
             Section(widget.kind.title) {
                 switch widget.kind {
                 case .clock:
-                    TextField("Label", text: home.binding(widget.id, "label"), prompt: Text("e.g. New York"))
-                    TextField("Time zone", text: home.binding(widget.id, "timezone"), prompt: Text("e.g. America/New_York"))
+                    Picker("Face", selection: home.binding(widget.id, "face", default: "digital")) {
+                        Text("Digital").tag("digital")
+                        Text("Analog").tag("analog")
+                    }
+                    Picker("Time zone", selection: home.binding(widget.id, "timezone")) {
+                        Text("This Mac").tag("")
+                        Divider()
+                        ForEach(ClockZone.cities, id: \.id) { Text($0.name).tag($0.id) }
+                        // A zone typed in an older version stays selectable.
+                        let current = widget.string("timezone")
+                        if !current.isEmpty, !ClockZone.cities.contains(where: { $0.id == current }) {
+                            Text(current).tag(current)
+                        }
+                    }
+                    TextField("Label", text: home.binding(widget.id, "label"), prompt: Text("The city's name"))
                     Toggle("24-hour", isOn: home.boolBinding(widget.id, "24h", default: true))
                     Toggle("Seconds", isOn: home.boolBinding(widget.id, "seconds", default: false))
                     Toggle("Greeting", isOn: home.boolBinding(widget.id, "greeting", default: true))
                 case .weather:
-                    TextField("City", text: home.binding(widget.id, "city"), prompt: Text("e.g. Tel Aviv"))
-                    Picker("Units", selection: home.binding(widget.id, "units", default: "c")) {
+                    TextField("City", text: home.binding(widget.id, "city"), prompt: Text("Automatic"))
+                    Text("Leave empty to follow where you are: your time zone's city, or your precise location once you allow it.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Picker("Units", selection: home.binding(widget.id, "units", default: "")) {
+                        Text("Automatic").tag("")
                         Text("Celsius").tag("c")
                         Text("Fahrenheit").tag("f")
                     }
@@ -406,7 +476,8 @@ private struct WidgetConfigView: View {
                         Text("3 days").tag("3")
                         Text("A week").tag("7")
                     }
-                    Toggle("Month grid (medium size)", isOn: home.boolBinding(widget.id, "month", default: false))
+                    Toggle("Month grid", isOn: home.boolBinding(widget.id, "month", default: false))
+                    CalendarChoices(widgetID: widget.id)
                 case .reminders:
                     Toggle("Show add field", isOn: home.boolBinding(widget.id, "add", default: true))
                 case .system:
@@ -415,10 +486,14 @@ private struct WidgetConfigView: View {
                     Toggle("Disk", isOn: home.boolBinding(widget.id, "disk", default: true))
                     Toggle("Battery", isOn: home.boolBinding(widget.id, "battery", default: true))
                     Toggle("Network", isOn: home.boolBinding(widget.id, "network", default: true))
+                    Toggle("Busiest apps", isOn: home.boolBinding(widget.id, "apps", default: true))
+                    Text("Busiest apps show in the Tall and Large sizes. Click the widget to open Activity Monitor.")
+                        .font(.caption).foregroundStyle(.secondary)
                 case .notes:
                     Picker("Text size", selection: home.binding(widget.id, "fontSize", default: "14")) {
                         ForEach(["12", "14", "17", "22", "28"], id: \.self) { Text($0).tag($0) }
                     }
+                    Toggle("Handwriting", isOn: home.boolBinding(widget.id, "hand", default: false))
                 case .todo:
                     Toggle("Hide completed", isOn: home.boolBinding(widget.id, "hideDone", default: false))
                     TextField("Title", text: home.binding(widget.id, "title"), prompt: Text("To-Do"))
@@ -429,13 +504,31 @@ private struct WidgetConfigView: View {
                     Picker("Break", selection: home.binding(widget.id, "rest", default: "5")) {
                         ForEach(["5", "10", "15"], id: \.self) { Text("\($0) min").tag($0) }
                     }
-                case .workspaces, .recents, .inbox, .nowPlaying, .games:
+                    Picker("Daily goal", selection: home.binding(widget.id, "goal", default: "8")) {
+                        ForEach(["4", "6", "8", "10", "12"], id: \.self) { Text("\($0) sessions").tag($0) }
+                    }
+                    Text("Every 4th break is a long one (15 min). You get a notification when a session or break ends.")
+                        .font(.caption).foregroundStyle(.secondary)
+                case .nowPlaying:
+                    NowPlayingOptions()
+                case .mail:
+                    MailOptions(widgetID: widget.id)
+                case .workspaces, .recents, .inbox, .games, .tasks, .drive, .keep:
                     Text("No options yet.").foregroundStyle(.secondary)
                 }
             }
             Section("Appearance") {
-                Picker("Tint", selection: home.binding(widget.id, "tint")) {
-                    ForEach(WidgetTint.allCases) { Text($0.title).tag($0.rawValue) }
+                Toggle("Colored band", isOn: Binding(get: { widget.bool("band", true) },
+                                                     set: { home.set(widget.id, "band", $0 ? "1" : "0") }))
+                Picker("Color", selection: home.binding(widget.id, "tint")) {
+                    ForEach(WidgetTint.allCases) { tint in
+                        Text(tint == .none ? "Widget's own" : tint.title).tag(tint.rawValue)
+                    }
+                }
+                if widget.kind == .weather || widget.kind == .nowPlaying {
+                    Toggle(widget.kind == .weather ? "Sky background" : "Album art background",
+                           isOn: Binding(get: { !widget.bool("plain", false) },
+                                         set: { home.set(widget.id, "plain", $0 ? "0" : "1") }))
                 }
             }
         }

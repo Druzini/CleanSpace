@@ -34,7 +34,8 @@ struct CellRect: Hashable {
 
 enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case clock, weather, calendar, reminders, system, notes, todo, workspaces, recents, inbox
-    case pomodoro, nowPlaying, games
+    case pomodoro, nowPlaying, games, mail
+    case tasks, drive, keep
 
     var id: String { rawValue }
 
@@ -53,6 +54,10 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .pomodoro: "Focus Timer"
         case .nowPlaying: "Now Playing"
         case .games: "Games"
+        case .mail: "Gmail"
+        case .tasks: "Google Tasks"
+        case .drive: "Drive"
+        case .keep: "Google Keep"
         }
     }
 
@@ -71,6 +76,10 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .pomodoro: "timer"
         case .nowPlaying: "music.note"
         case .games: "gamecontroller"
+        case .mail: "envelope"
+        case .tasks: "checkmark.circle"
+        case .drive: "externaldrive"
+        case .keep: "note.text"
         }
     }
 
@@ -80,7 +89,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .weather: "Current conditions and forecast for a city."
         case .calendar: "Upcoming events from Calendar."
         case .reminders: "Your open reminders. Click to complete."
-        case .system: "CPU, memory, disk, battery and network."
+        case .system: "CPU, memory, disk, battery, network and the busiest apps."
         case .notes: "A sticky note."
         case .todo: "A simple checklist kept in CleanSpace."
         case .workspaces: "Launch your workspaces."
@@ -89,6 +98,10 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .pomodoro: "Pomodoro timer with daily session count."
         case .nowPlaying: "What's playing in Spotify or Music, with controls."
         case .games: "All your games and game launchers."
+        case .mail: "Unread Gmail from your Google account, Apple Mail, or Gmail open in your browser."
+        case .tasks: "Your Google Tasks. Check them off and add new ones."
+        case .drive: "Recent files and storage from Google Drive."
+        case .keep: "Your pinned and latest notes and lists from Google Keep."
         }
     }
 
@@ -96,10 +109,10 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     var sizes: [WidgetSize] {
         switch self {
         case .clock: [.medium, .small, .wide]
-        case .weather: [.small, .medium, .large]
+        case .weather: [.small, .medium, .large, .tall]
         case .calendar: [.medium, .small, .large, .tall]
         case .reminders: [.medium, .small, .tall, .large]
-        case .system: [.small, .medium, .tall]
+        case .system: [.small, .medium, .tall, .large]
         case .notes: [.small, .medium, .large, .tall, .wide]
         case .todo: [.tall, .small, .medium, .large]
         case .workspaces: [.medium, .large, .wide]
@@ -108,6 +121,10 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .pomodoro: [.small, .large, .medium]
         case .nowPlaying: [.small, .medium, .large]
         case .games: [.wide, .medium, .large, .tall]
+        case .mail: [.medium, .small, .large, .tall]
+        case .tasks: [.tall, .medium, .large, .small]
+        case .drive: [.tall, .medium, .large, .small]
+        case .keep: [.tall, .medium, .large, .small]
         }
     }
 }
@@ -447,11 +464,11 @@ final class HomeStore: ObservableObject {
         scheduleSave()
     }
 
-    /// First city configured in any weather widget (for the taskbar).
-    var weatherCity: (city: String, fahrenheit: Bool)? {
+    /// The first weather widget's place and units (for the taskbar); automatic when there's none.
+    var weatherSetting: (source: WeatherSource, fahrenheit: Bool) {
         let all = layouts.values.flatMap { $0 } + widgets
-        guard let w = all.first(where: { $0.kind == .weather && !$0.string("city").isEmpty }) else { return nil }
-        return (w.string("city"), w.string("units", "c") == "f")
+        let w = all.first(where: { $0.kind == .weather && !$0.string("city").isEmpty }) ?? all.first(where: { $0.kind == .weather })
+        return (WeatherSource(city: w?.string("city") ?? ""), WeatherUnits.fahrenheit(setting: w?.string("units") ?? ""))
     }
 
     /// Called by the home screen with its real size. Tiny sizes (a window

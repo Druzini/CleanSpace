@@ -82,6 +82,391 @@ enum SnapshotTool {
                         print("✓ \(name)")
                     }
                 }
+                // Weather widget: every size, both units, and its loading and failure states.
+                do {
+                    let report = WeatherReport.sample()
+                    let card = { (size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: .weather, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: state.styles.active)
+                        HStack(alignment: .top, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.small, AnyView(WeatherContent(report: report, size: .small, locationHint: {})))
+                                card(.small, AnyView(WeatherFailureView(failure: .offline, retry: {}, useLocation: {})))
+                            }
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.medium, AnyView(WeatherContent(report: report, size: .medium)))
+                                card(.medium, AnyView(WeatherContent(report: report, size: .medium).redacted(reason: .placeholder)))
+                                card(.medium, AnyView(WeatherFailureView(failure: .noLocation, retry: {}, useLocation: {})))
+                            }
+                            card(.large, AnyView(WeatherContent(report: report, size: .large)))
+                            card(.large, AnyView(WeatherContent(report: .sample(fahrenheit: true, place: "New York"), size: .large, stale: true)))
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1500, height: 620), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("weather.png"))
+                        print("✓ weather")
+                    }
+                }
+                // Calendar widget: every size, month grid, and its access, loading and free-day states.
+                do {
+                    let agenda = CalendarAgenda.sample()
+                    // One all-day event per day: day headers eat room, so the list must stop where it fits.
+                    let startOfToday = Calendar.current.startOfDay(for: Date())
+                    let holidays = CalendarAgenda(events: (0..<4).map { day in
+                        let start = startOfToday.addingTimeInterval(Double(day) * 86_400)
+                        return EventRow(id: "h\(day)", title: "Hanukkah (Day \(day + 4))", start: start,
+                                        end: start.addingTimeInterval(86_400), allDay: true, color: .purple)
+                    }, now: Date(), days: 7)
+                    let free = CalendarAgenda(events: [EventRow(id: "x", title: "Team offsite", start: Date().addingTimeInterval(86_400 * 4),
+                                                                end: Date().addingTimeInterval(86_400 * 4 + 3600), allDay: false, color: .orange)],
+                                              now: Date(), days: 3)
+                    let card = { (size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: .calendar, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: state.styles.active)
+                        HStack(alignment: .top, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.small, AnyView(CalendarContent(state: .agenda(agenda), size: .small)))
+                                card(.small, AnyView(CalendarContent(state: .agenda(free), size: .small)))
+                                card(.small, AnyView(CalendarContent(state: .needsAccess, size: .small)))
+                            }
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.medium, AnyView(CalendarContent(state: .agenda(agenda), size: .medium)))
+                                card(.medium, AnyView(CalendarContent(state: .agenda(agenda), size: .medium, showMonth: true)))
+                                card(.medium, AnyView(CalendarContent(state: .denied, size: .medium)))
+                            }
+                            card(.large, AnyView(CalendarContent(state: .agenda(agenda), size: .large, showMonth: true, showGoogleHint: true)))
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.large, AnyView(CalendarContent(state: .agenda(free), size: .large, showGoogleHint: true)))
+                                card(.medium, AnyView(CalendarContent(state: .agenda(holidays), size: .medium)))
+                            }
+                            card(.tall, AnyView(CalendarContent(state: .loading, size: .tall)))
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1780, height: 800), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("calendar.png"))
+                        print("✓ calendar")
+                    }
+                }
+                // System widget: every size, a desktop Mac without a battery, and memory pressure.
+                do {
+                    let mac = SystemSnapshot.sample()
+                    let desktop = SystemSnapshot.sample(battery: false, pressure: .warning)
+                    let card = { (size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: .system, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: state.styles.active)
+                        HStack(alignment: .top, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.small, AnyView(SystemContent(snapshot: mac, size: .small)))
+                                card(.small, AnyView(SystemContent(snapshot: desktop, size: .small)))
+                            }
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.medium, AnyView(SystemContent(snapshot: mac, size: .medium)))
+                                card(.medium, AnyView(SystemContent(snapshot: desktop, size: .medium)))
+                            }
+                            card(.tall, AnyView(SystemContent(snapshot: mac, size: .tall)))
+                            card(.large, AnyView(SystemContent(snapshot: mac, size: .large)))
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1500, height: 600), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("system.png"))
+                        print("✓ system")
+                    }
+                }
+                // Now Playing: album art in every size, a web player without art, paused, and idle.
+                do {
+                    let cover = NSImage(size: NSSize(width: 300, height: 300), flipped: false) { rect in
+                        NSGradient(colors: [NSColor(red: 0.95, green: 0.35, blue: 0.55, alpha: 1),
+                                            NSColor(red: 0.35, green: 0.2, blue: 0.75, alpha: 1)])?.draw(in: rect, angle: -60)
+                        NSColor(white: 1, alpha: 0.85).setFill()
+                        NSBezierPath(ovalIn: rect.insetBy(dx: 105, dy: 105)).fill()
+                        return true
+                    }
+                    let pink = Color(red: 0.65, green: 0.27, blue: 0.65)
+                    let web = MediaTrack(source: .web(.spotify, browser: "Chrome"), title: "Blinding Lights", artist: "The Weeknd", isPlaying: true)
+                    let card = { (size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: .nowPlaying, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: state.styles.active)
+                        HStack(alignment: .top, spacing: 16) {
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.small, AnyView(NowPlayingContent(track: .sample(), size: .small, artwork: cover, color: pink)))
+                                card(.small, AnyView(NowPlayingIdle(size: .small)))
+                            }
+                            VStack(alignment: .leading, spacing: 16) {
+                                card(.medium, AnyView(NowPlayingContent(track: .sample(playing: false), size: .medium, artwork: cover, color: pink)))
+                                card(.medium, AnyView(NowPlayingContent(track: web, size: .medium)))
+                            }
+                            card(.large, AnyView(NowPlayingContent(track: .sample(), size: .large, artwork: cover, color: pink)))
+                            card(.large, AnyView(NowPlayingIdle(size: .large)))
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1640, height: 600), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("nowplaying.png"))
+                        print("✓ nowplaying")
+                    }
+                }
+                // Gmail: every size, a Gmail tab in the browser (count only), several accounts, inbox zero, closed.
+                do {
+                    let mail = MailSnapshot.sample()
+                    var multi = mail
+                    multi.accounts.append(MailAccount(name: "Work", server: "imap.gmail.com", unread: 3))
+                    let tab = MailSnapshot(source: .browser("Chrome"), accounts: [MailAccount(name: "Gmail", server: "gmail", unread: 27)])
+                    let zero = MailSnapshot(source: .mailApp, accounts: [MailAccount(name: "Gmail", server: "imap.gmail.com", unread: 0)])
+                    let card = { (size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: .mail, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: state.styles.active)
+                        VStack(alignment: .leading, spacing: 16) {
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.small, AnyView(MailContent(snapshot: mail, size: .small)))
+                                card(.medium, AnyView(MailContent(snapshot: multi, size: .medium, variant: .tiles)))
+                                card(.medium, AnyView(MailContent(snapshot: mail, size: .medium, variant: .count)))
+                                card(.medium, AnyView(MailContent(snapshot: mail, size: .medium, variant: .list)))
+                            }
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.large, AnyView(MailContent(snapshot: mail, size: .large, variant: .tiles)))
+                                card(.large, AnyView(MailContent(snapshot: mail, size: .large, variant: .count)))
+                                card(.large, AnyView(MailContent(snapshot: mail, size: .large, variant: .list)))
+                                VStack(spacing: 16) {
+                                    card(.small, AnyView(MailClosed(size: .small)))
+                                    card(.small, AnyView(MailContent(snapshot: zero, size: .small)))
+                                }
+                                card(.tall, AnyView(MailContent(snapshot: tab, size: .tall)))
+                            }
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1760, height: 640), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("mail.png"))
+                        print("✓ mail")
+                    }
+                }
+                // The Settings window, a few panes.
+                for pane in [SettingsPane.general, .account, .styles, .dock] {
+                    SettingsRouter.shared.pane = pane
+                    let view = SettingsView().injecting(state).background(Color(nsColor: .windowBackgroundColor))
+                    if let rep = render(view, size: CGSize(width: 780, height: 620), wait: 0.8) {
+                        write(rep, to: options.out.appendingPathComponent("settings-\(pane.rawValue).png"))
+                        print("✓ settings-\(pane.rawValue)")
+                    }
+                }
+                SettingsRouter.shared.pane = .general
+                // Google's widgets drawn like the official ones, on a light and a dark desktop.
+                for brand in AppBrand.allCases { _ = AppLogoStore.shared.image(brand) }
+                for styleID in ["work", "focus"] {
+                    let before = state.styles.activeID
+                    state.applyStyle(styleID, animated: false)
+                    let now = Date()
+                    let card = { (kind: WidgetKind, size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: kind, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    var gmail = MailSnapshot.sample(now: now)
+                    gmail.source = .gmailAPI("me@gmail.com")
+                    let previews = ["Here are the notes from today's review, the main points are", "All checks have passed for commit 5869e9f",
+                                    "Are we still on for Friday? I booked the place on", "Your membership renews on January 12. No action",
+                                    "Fresh picks based on what you played this week", "I uploaded everything to the shared album, take"]
+                    for i in gmail.messages.indices where i < previews.count { gmail.messages[i].preview = previews[i] }
+                    let day: Double = 86_400
+                    func iso(_ d: Date) -> String { ISO8601DateFormatter().string(from: d) }
+                    let tasks = [GoogleTask(id: "1", title: "Send the invoice to Dana", status: "needsAction", due: iso(now)),
+                                 GoogleTask(id: "2", title: "Renew the car licence", status: "needsAction", due: iso(now.addingTimeInterval(4 * day))),
+                                 GoogleTask(id: "3", title: "Call the bank", status: "needsAction", due: iso(now.addingTimeInterval(-2 * day))),
+                                 GoogleTask(id: "4", title: "Buy a birthday gift", status: "needsAction"),
+                                 GoogleTask(id: "5", title: "Book flights", status: "needsAction"),
+                                 GoogleTask(id: "6", title: "Read chapter 4", status: "needsAction")]
+                    let agenda = CalendarAgenda.sample(now: now)
+                    func driveFile(_ id: String, _ name: String, _ mime: String, _ ago: Double) -> DriveFile {
+                        DriveFile(id: id, name: name, mimeType: mime, modifiedTime: iso(now.addingTimeInterval(-ago)))
+                    }
+                    let drive = DriveSnapshot(files: [
+                        driveFile("1", "Quarterly report", "application/vnd.google-apps.document", 3600 * 3),
+                        driveFile("2", "Budget 2027", "application/vnd.google-apps.spreadsheet", day),
+                        driveFile("3", "Launch deck", "application/vnd.google-apps.presentation", 2 * day),
+                        driveFile("4", "Car licence.pdf", "application/pdf", 5 * day)],
+                        storage: DriveStorage(used: 573_000_000_000, limit: 2_200_000_000_000))
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: state.styles.active)
+                        VStack(alignment: .leading, spacing: 16) {
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.mail, .medium, AnyView(GmailNative(snapshot: gmail, size: .medium, now: now)))
+                                card(.tasks, .medium, AnyView(GoogleTasksNative(tasks: tasks, size: .medium)))
+                                card(.calendar, .medium, AnyView(CalendarNative(agenda: agenda, size: .medium, now: now)))
+                                card(.mail, .small, AnyView(GmailNative(snapshot: gmail, size: .small, now: now)))
+                                card(.calendar, .small, AnyView(CalendarNative(agenda: agenda, size: .small, now: now)))
+                            }
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.mail, .large, AnyView(GmailNative(snapshot: gmail, size: .large, now: now)))
+                                card(.tasks, .tall, AnyView(GoogleTasksNative(tasks: tasks, size: .tall)))
+                                card(.calendar, .large, AnyView(CalendarNative(agenda: agenda, size: .large, now: now)))
+                                card(.calendar, .tall, AnyView(CalendarNative(agenda: agenda, size: .tall, now: now)))
+                            }
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.drive, .medium, AnyView(DriveNative(snapshot: drive, size: .medium, now: now)))
+                                card(.drive, .large, AnyView(DriveNative(snapshot: drive, size: .large, now: now)))
+                                card(.drive, .small, AnyView(DriveNative(snapshot: drive, size: .small, now: now)))
+                                card(.keep, .medium, AnyView(VStack(alignment: .leading, spacing: 8) {
+                                    GoogleHeader(title: "Keep", pill: ("plus", "New note", {})) { AppLogo(brand: .googleKeep, size: 20) }
+                                    KeepNative(notes: KeepNative.sample, size: .medium)
+                                }))
+                                card(.clock, .small, AnyView(ClockNative(date: now, zone: .current, title: nil, size: .small,
+                                                                         face: AnyView(ClockContent(date: now, size: .small)))))
+                                card(.clock, .small, AnyView(ClockNative(date: now, zone: .current, title: "Tel Aviv", size: .small,
+                                                                         face: AnyView(ClockContent(date: now, size: .small, face: .analog)))))
+                                card(.clock, .medium, AnyView(ClockNative(date: now, zone: TimeZone(identifier: "America/New_York")!,
+                                                                          title: "New York", size: .medium,
+                                                                          face: AnyView(ClockContent(date: now, size: .medium, face: .analog,
+                                                                                                     zone: TimeZone(identifier: "America/New_York")!,
+                                                                                                     use24h: false)))))
+                            }
+                            HStack(alignment: .top, spacing: 16) {
+                                let cover = Self.sampleCover()
+                                let ytm = MediaTrack(source: .web(.youTubeMusic, browser: "Chrome"), title: "Blinding Lights",
+                                                     artist: "The Weeknd", isPlaying: false, position: 60, duration: 200)
+                                card(.nowPlaying, .medium, AnyView(MediaNativeIdle(size: .medium)))
+                                card(.nowPlaying, .medium, AnyView(MediaNative(track: .sample(), size: .medium, artwork: cover,
+                                                                               color: Color(hex: "#7B3FA0"))))
+                                card(.nowPlaying, .large, AnyView(MediaNative(track: .sample(), size: .large, artwork: cover,
+                                                                              color: Color(hex: "#7B3FA0"))))
+                                card(.nowPlaying, .small, AnyView(MediaNative(track: ytm, size: .small)))
+                            }
+                            HStack(alignment: .top, spacing: 16) {
+                                let wx = WeatherReport.sample(place: "Tel Aviv", now: now)
+                                let rem = [
+                                    ReminderRow(id: "1", title: "Call the dentist", due: now.addingTimeInterval(-3 * 3600), color: .orange),
+                                    ReminderRow(id: "2", title: "Pick up the dry cleaning", due: now.addingTimeInterval(4 * 3600), color: .orange),
+                                    ReminderRow(id: "3", title: "Pay the electricity bill", due: now.addingTimeInterval(day), hasTime: false, color: .blue),
+                                    ReminderRow(id: "4", title: "Water the plants", due: nil, color: .blue),
+                                    ReminderRow(id: "5", title: "Book a table for Friday", due: nil, color: .purple)]
+                                card(.weather, .small, AnyView(WeatherNative(report: wx, size: .small, now: now)))
+                                card(.weather, .medium, AnyView(WeatherNative(report: wx, size: .medium, now: now)))
+                                card(.weather, .large, AnyView(WeatherNative(report: wx, size: .large, now: now)))
+                                card(.weather, .tall, AnyView(WeatherNative(report: wx, size: .tall, now: now)))
+                                card(.reminders, .small, AnyView(RemindersNative(reminders: rem, size: .small, now: now)))
+                                card(.reminders, .medium, AnyView(RemindersNative(reminders: rem, size: .medium, now: now)))
+                            }
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.tasks, .small, AnyView(VStack(alignment: .leading) {
+                                    StateHeader(brand: .googleTasks, title: "Tasks", symbol: "checkmark.circle")
+                                    M3EmptyState(symbol: "person.crop.circle.badge.plus", title: "Sign in", actionTitle: "Sign In", action: {})
+                                }))
+                                card(.drive, .medium, AnyView(VStack(alignment: .leading) {
+                                    StateHeader(brand: .googleDrive, title: "Drive", symbol: "externaldrive")
+                                    M3EmptyState(symbol: "wifi.exclamationmark", title: "The Internet connection appears to be offline.", actionTitle: "Retry", action: {})
+                                }))
+                                card(.mail, .medium, AnyView(MailClosed(size: .medium)))
+                                card(.keep, .medium, AnyView(VStack(alignment: .leading, spacing: 8) {
+                                    GoogleHeader(title: "Keep", pill: ("plus", "New note", {})) { AppLogo(brand: .googleKeep, size: 20) }
+                                    M3EmptyState(symbol: "exclamationmark.triangle", title: "Google only lets Workspace organizations read Keep notes through its API", actionTitle: "Open Keep", action: {})
+                                }))
+                            }
+                            HStack(alignment: .top, spacing: 16) {
+                                let todos = [TodoItem(title: "Send the deck to Noa"), TodoItem(title: "Order a new charger"),
+                                             TodoItem(title: "Plan the weekend"), TodoItem(title: "Renew the domain", done: true)]
+                                let home = FileManager.default.homeDirectoryForCurrentUser
+                                let files = [("Downloads", "Invoice 2026-12.pdf", 1800.0), ("Downloads", "Screenshot 2026-12-09.png", 7200),
+                                             ("Desktop", "Notes from the meeting.txt", day), ("Downloads", "Photos.zip", 2 * day)]
+                                    .map { FileItem(url: home.appendingPathComponent($0.0).appendingPathComponent($0.1), date: now.addingTimeInterval(-$0.2)) }
+                                let sys = SystemSnapshot.sample()
+                                card(.notes, .small, AnyView(NoteNative(text: .constant("Wi-Fi at the studio: ask Dana"), size: .small)))
+                                card(.inbox, .large, AnyView(InboxNative(items: files, now: now)))
+                                card(.system, .small, AnyView(SystemNative(snapshot: sys, size: .small)))
+                                card(.todo, .tall, AnyView(TodoNative(title: "To-Do", items: todos, size: .tall)))
+                                card(.system, .large, AnyView(SystemNative(snapshot: sys, size: .large)))
+                            }
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1760, height: 2660), wait: 3) {
+                        write(rep, to: options.out.appendingPathComponent("google-\(styleID).png"))
+                        print("✓ google-\(styleID)")
+                    }
+                    state.applyStyle(before, animated: false)
+                }
+                // Every widget in every style, one sheet per style: how each look carries the widgets' colors.
+                let activeBefore = state.styles.activeID
+                for style in state.styles.styles where style.isBuiltIn {
+                    state.applyStyle(style.id, animated: false)
+                    let now = Date()
+                    let card = { (kind: WidgetKind, size: WidgetSize, content: AnyView) -> AnyView in
+                        let metrics = CGSize(width: CGFloat(size.w) * HomeGridMetrics.stride - HomeGridMetrics.gap,
+                                             height: CGFloat(size.h) * HomeGridMetrics.stride - HomeGridMetrics.gap)
+                        return AnyView(WidgetCard(widget: WidgetInstance(kind: kind, col: 0, row: 0, size: size), size: metrics) { content })
+                    }
+                    let sheet = ZStack(alignment: .topLeading) {
+                        WallpaperView(style: style)
+                        VStack(alignment: .leading, spacing: 16) {
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.clock, .small, AnyView(ClockContent(date: now, size: .small)))
+                                card(.clock, .small, AnyView(ClockContent(date: now, size: .small, face: .analog, seconds: true)))
+                                card(.clock, .medium, AnyView(ClockContent(date: now, size: .medium, face: .analog,
+                                                                           zone: TimeZone(identifier: "America/New_York")!,
+                                                                           title: "New York", use24h: false, seconds: true)))
+                                card(.weather, .small, AnyView(WeatherContent(report: .sample(), size: .small)))
+                                card(.calendar, .small, AnyView(CalendarContent(state: .agenda(.sample(now: now)), size: .small, now: now)))
+                                card(.system, .small, AnyView(SystemContent(snapshot: .sample(), size: .small)))
+                                card(.mail, .small, AnyView(MailContent(snapshot: .sample(), size: .small)))
+                            }
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.pomodoro, .small, AnyView(PomodoroContent(phase: .focus, remaining: 14 * 60 + 32, progress: 0.42,
+                                                                                isRunning: true, sessions: 3, endDate: now.addingTimeInterval(872), size: .small)))
+                                card(.pomodoro, .medium, AnyView(PomodoroContent(phase: .rest, remaining: 3 * 60 + 5, progress: 0.38,
+                                                                                 isRunning: true, sessions: 4, goal: 6,
+                                                                                 endDate: now.addingTimeInterval(185), size: .medium)))
+                                card(.pomodoro, .large, AnyView(PomodoroContent(phase: .focus, remaining: 18 * 60, progress: 0.28,
+                                                                                isRunning: true, sessions: 2, endDate: now.addingTimeInterval(1080), size: .large)))
+                                card(.nowPlaying, .small, AnyView(NowPlayingContent(track: .sample(), size: .small)))
+                                card(.pomodoro, .small, AnyView(PomodoroContent(phase: .idle, remaining: 25 * 60, progress: 0,
+                                                                                isRunning: false, sessions: 0, size: .small)))
+                            }
+                            HStack(alignment: .top, spacing: 16) {
+                                card(.notes, .medium, AnyView(NoteContent(text: .constant("Call the dentist\nBuy oat milk, coffee\nIdeas for the launch video"),
+                                                                          size: .medium, handwritten: true)))
+                                card(.todo, .medium, AnyView(TodoContent(title: "Today", items: [
+                                    TodoItem(title: "Finish the widgets"), TodoItem(title: "Reply to Noa"),
+                                    TodoItem(title: "Gym", done: true)])))
+                                card(.reminders, .medium, AnyView(VStack(alignment: .leading, spacing: 9) {
+                                    WidgetHeader(title: "Reminders", systemImage: "list.bullet.circle.fill")
+                                    RemindersList(reminders: [
+                                        ReminderRow(id: "1", title: "Pay rent", due: now.addingTimeInterval(-86_400 * 2), hasTime: false, color: .orange),
+                                        ReminderRow(id: "2", title: "Pick up the package", due: now.addingTimeInterval(3600), color: .blue),
+                                        ReminderRow(id: "3", title: "Book flights", due: nil, color: .purple)], now: now)
+                                }))
+                                card(.games, .medium, AnyView(GamesContent(games: Array(AppCatalog.scan().filter(GameDetector.isGame).prefix(6)),
+                                                                           size: .medium)))
+                            }
+                        }
+                        .padding(24)
+                    }.injecting(state)
+                    if let rep = render(sheet, size: CGSize(width: 1700, height: 920), wait: 0.4) {
+                        write(rep, to: options.out.appendingPathComponent("widgets-\(style.id).png"))
+                        print("✓ widgets-\(style.id)")
+                    }
+                }
+                state.applyStyle(activeBefore, animated: false)
                 // App menu strip beside the Dock: menu titles, then "File" opened inside the strip.
                 let titles = ["File", "Edit", "View", "History", "Bookmarks", "Profiles", "Tab", "Window", "Help"]
                     .enumerated().map { AppMenuItem(id: $0.offset, title: $0.element, hasSubmenu: true) }
@@ -156,6 +541,16 @@ enum SnapshotTool {
     // MARK: Rendering
 
     /// Hosts the view in an offscreen window, lets it settle, and captures it.
+    /// A stand-in album cover: a soft two-color gradient.
+    static func sampleCover() -> NSImage {
+        let img = NSImage(size: NSSize(width: 300, height: 300))
+        img.lockFocus()
+        NSGradient(colors: [NSColor(red: 0.95, green: 0.45, blue: 0.35, alpha: 1), NSColor(red: 0.45, green: 0.2, blue: 0.65, alpha: 1)])?
+            .draw(in: NSRect(x: 0, y: 0, width: 300, height: 300), angle: -45)
+        img.unlockFocus()
+        return img
+    }
+
     private static func render<V: View>(_ view: V, size: CGSize, wait: TimeInterval) -> NSBitmapImageRep? {
         let rect = CGRect(origin: .zero, size: size)
         let window = NSWindow(contentRect: rect, styleMask: [.borderless], backing: .buffered, defer: false)

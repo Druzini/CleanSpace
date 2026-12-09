@@ -3,3 +3,7 @@ build/
 .swiftpm/
 *.xcodeproj/xcuserdata/
 .DS_Store
+
+# Google OAuth client files hold a secret
+client_secret*.json
+Config/google-client.json
