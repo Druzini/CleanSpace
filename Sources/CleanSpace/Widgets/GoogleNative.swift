@@ -9,7 +9,7 @@ extension WidgetKind {
     /// Widgets drawn like their app's official widget, with no shared card chrome.
     var nativeLook: Bool {
         switch self {
-        case .mail, .tasks, .calendar, .drive, .clock: true
+        case .mail, .tasks, .calendar, .drive, .clock, .keep: true
         default: false
         }
     }
@@ -491,4 +491,160 @@ struct ClockNative: View {
             face
         }
     }
+}
+
+// MARK: - Google Keep
+
+@MainActor
+final class KeepStore: ObservableObject {
+    static let shared = KeepStore()
+    enum Problem: Equatable { case needsAccess, apiOff, notAvailable, other(String) }
+    @Published private(set) var notes: [KeepNote]?
+    @Published private(set) var problem: Problem?
+    private var timer: Timer?
+    private var viewers = 0
+    static let scope = "https://www.googleapis.com/auth/keep"
+
+    func attach() {
+        viewers += 1
+        refresh()
+        guard timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.refresh() }
+        }
+    }
+
+    func detach() {
+        viewers = max(0, viewers - 1)
+        if viewers == 0 { timer?.invalidate(); timer = nil }
+    }
+
+    func refresh() {
+        let account = GoogleAccount.shared
+        guard account.isSignedIn else { notes = nil; problem = nil; return }
+        guard account.allows(Self.scope) else { problem = .needsAccess; return }
+        Task {
+            do {
+                notes = try await KeepAPI.notes()
+                problem = nil
+            } catch GoogleError.http(let code, let body) {
+                Log.app.error("keep \(code): \(body.prefix(300), privacy: .public)")
+                if body.contains("has not been used") || body.contains("is disabled") { problem = .apiOff }
+                else if code == 403 && body.contains("insufficient") { problem = .needsAccess }
+                else if code == 403 || code == 400 { problem = .notAvailable }
+                else { problem = .other("Keep answered with error \(code)") }
+            } catch {
+                problem = .other(error.localizedDescription)
+            }
+        }
+    }
+}
+
+struct KeepWidget: View {
+    let widget: WidgetInstance
+    @ObservedObject private var store = KeepStore.shared
+    @ObservedObject private var account = GoogleAccount.shared
+    @Environment(\.widgetTheme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            GoogleHeader(title: "Keep", pill: ("plus", "New note", { KeepNative.open("https://keep.google.com/#home") }),
+                         onTitle: { KeepNative.open("https://keep.google.com/") }, compact: widget.size.w < 4) {
+                AppLogo(brand: .googleKeep, size: 20)
+            }
+            if !account.isSignedIn {
+                GoogleSignInPrompt(what: "your notes", compact: widget.size.h <= 2)
+            } else if let problem = store.problem {
+                message(problem)
+            } else if let notes = store.notes {
+                KeepNative(notes: notes, size: widget.size)
+            } else {
+                KeepNative(notes: KeepNative.sample, size: widget.size).redacted(reason: .placeholder)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .onAppear { store.attach() }
+        .onDisappear { store.detach() }
+        .onChange(of: account.status) { _, _ in store.refresh() }
+    }
+
+    @ViewBuilder private func message(_ p: KeepStore.Problem) -> some View {
+        switch p {
+        case .needsAccess:
+            WidgetEmptyState(symbol: "lock.open", title: "Allow CleanSpace to see your Keep notes",
+                             actionTitle: "Allow…", action: account.signIn)
+        case .apiOff:
+            WidgetEmptyState(symbol: "switch.2", title: "Turn on the Keep API in your Google Cloud project",
+                             actionTitle: "Open", action: { KeepNative.open("https://console.cloud.google.com/apis/library/keep.googleapis.com") })
+        case .notAvailable:
+            WidgetEmptyState(symbol: "exclamationmark.triangle", title: "Google doesn't offer Keep notes to this account",
+                             actionTitle: "Open Keep", action: { KeepNative.open("https://keep.google.com/") })
+        case .other(let m):
+            WidgetEmptyState(symbol: "wifi.exclamationmark", title: m, actionTitle: "Retry", action: store.refresh)
+        }
+    }
+}
+
+/// Keep's widget: note cards, each with its title and text or checklist.
+struct KeepNative: View {
+    let notes: [KeepNote]
+    let size: WidgetSize
+    @Environment(\.widgetTheme) private var theme
+
+    private var columns: Int { size.w >= 4 ? 2 : 1 }
+
+    var body: some View {
+        if notes.isEmpty {
+            Text("No notes yet").font(.system(size: 13)).foregroundStyle(theme.m3.onSurfaceVariant)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            GoogleScroll {
+                HStack(alignment: .top, spacing: 8) {
+                    ForEach(0..<columns, id: \.self) { col in
+                        VStack(spacing: 8) {
+                            ForEach(Array(notes.prefix(12).enumerated()).filter { $0.offset % columns == col }, id: \.element.id) { card($0.element) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func card(_ n: KeepNote) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let t = n.title, !t.isEmpty {
+                Text(t).font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.m3.onSurface).lineLimit(2)
+            }
+            if n.items.isEmpty {
+                if !n.text.isEmpty {
+                    Text(n.text).font(.system(size: 12)).foregroundStyle(theme.m3.onSurface.opacity(0.85))
+                        .lineLimit(size.h >= 4 ? 6 : 3)
+                }
+            } else {
+                ForEach(Array(n.items.prefix(5).enumerated()), id: \.offset) { _, item in
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: item.checked ? "checkmark.square" : "square").font(.system(size: 11))
+                        Text(item.text).font(.system(size: 12)).strikethrough(item.checked).lineLimit(1)
+                    }
+                    .foregroundStyle(theme.m3.onSurface.opacity(item.checked ? 0.5 : 0.85))
+                }
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.m3.surfaceContainerHigh))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(theme.m3.outlineVariant.opacity(0.25)))
+        .contentShape(RoundedRectangle(cornerRadius: 12))
+        .onTapGesture { if let l = n.link { NSWorkspace.shared.open(l) } }
+    }
+
+    static func open(_ s: String) { if let u = URL(string: s) { NSWorkspace.shared.open(u) } }
+
+    static let sample: [KeepNote] = [
+        KeepNote(name: "notes/1", title: "Groceries", body: .init(list: .init(listItems: [
+            .init(text: .init(text: "Oat milk"), checked: false), .init(text: .init(text: "Coffee"), checked: false),
+            .init(text: .init(text: "Bread"), checked: true)]))),
+        KeepNote(name: "notes/2", title: "Gift ideas", body: .init(text: .init(text: "Noise-cancelling headphones, a good book, concert tickets"))),
+        KeepNote(name: "notes/3", title: "Wi-Fi at the studio", body: .init(text: .init(text: "Ask Dana for the password"))),
+    ]
 }

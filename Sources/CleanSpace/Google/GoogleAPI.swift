@@ -202,3 +202,51 @@ enum GoogleAPIDates {
         return f.date(from: s)
     }
 }
+
+// MARK: - Keep
+
+/// A Google Keep note: a title and either text or a checklist.
+struct KeepNote: Identifiable, Hashable, Decodable {
+    var name: String
+    var title: String?
+    var body: Body?
+    var updateTime: String?
+    var trashed: Bool?
+
+    struct Body: Hashable, Decodable {
+        var text: Text?
+        var list: List?
+        struct Text: Hashable, Decodable { var text: String? }
+        struct List: Hashable, Decodable { var listItems: [Item]? }
+    }
+    struct Item: Hashable, Decodable {
+        var text: Body.Text?
+        var checked: Bool?
+        var childListItems: [Item]?
+    }
+
+    var id: String { name }
+    var updated: Date? { updateTime.flatMap(GoogleAPIDates.parse) }
+    var text: String { body?.text?.text ?? "" }
+    var items: [(text: String, checked: Bool)] {
+        (body?.list?.listItems ?? []).map { ($0.text?.text ?? "", $0.checked ?? false) }
+    }
+    /// keep.google.com opens a note by the id after "notes/".
+    var link: URL? { URL(string: "https://keep.google.com/#NOTE/" + (name.split(separator: "/").last.map(String.init) ?? "")) }
+}
+
+enum KeepAPI {
+    struct Page: Decodable { var notes: [KeepNote]?; var nextPageToken: String? }
+
+    /// Notes not in the trash, most recently edited first.
+    @MainActor static func notes() async throws -> [KeepNote] {
+        let filter = GoogleAPI.encode("trashed = false")
+        let page = try await GoogleAPI.get("https://keep.googleapis.com/v1/notes?pageSize=50&filter=\(filter)", as: Page.self)
+        return sorted(page.notes ?? [])
+    }
+
+    static func sorted(_ notes: [KeepNote]) -> [KeepNote] {
+        notes.filter { !($0.trashed ?? false) }
+            .sorted { ($0.updated ?? .distantPast) > ($1.updated ?? .distantPast) }
+    }
+}

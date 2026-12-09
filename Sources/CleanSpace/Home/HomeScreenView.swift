@@ -344,6 +344,7 @@ struct WidgetContent: View {
         case .games: GameLibraryWidget(widget: widget)
         case .mail: MailWidget(widget: widget)
         case .tasks: GoogleTasksWidget(widget: widget)
+        case .keep: KeepWidget(widget: widget)
         case .drive: DriveWidget(widget: widget)
         }
     }
@@ -512,7 +513,7 @@ private struct WidgetConfigView: View {
                     NowPlayingOptions()
                 case .mail:
                     MailOptions(widgetID: widget.id)
-                case .workspaces, .recents, .inbox, .games, .tasks, .drive:
+                case .workspaces, .recents, .inbox, .games, .tasks, .drive, .keep:
                     Text("No options yet.").foregroundStyle(.secondary)
                 }
             }

@@ -328,6 +328,10 @@ enum SnapshotTool {
                                 card(.drive, .medium, AnyView(DriveNative(snapshot: drive, size: .medium, now: now)))
                                 card(.drive, .large, AnyView(DriveNative(snapshot: drive, size: .large, now: now)))
                                 card(.drive, .small, AnyView(DriveNative(snapshot: drive, size: .small, now: now)))
+                                card(.keep, .medium, AnyView(VStack(alignment: .leading, spacing: 8) {
+                                    GoogleHeader(title: "Keep", pill: ("plus", "New note", {})) { AppLogo(brand: .googleKeep, size: 20) }
+                                    KeepNative(notes: KeepNative.sample, size: .medium)
+                                }))
                                 card(.clock, .small, AnyView(ClockNative(date: now, zone: .current, title: nil, size: .small,
                                                                          face: AnyView(ClockContent(date: now, size: .small)))))
                                 card(.clock, .small, AnyView(ClockNative(date: now, zone: .current, title: "Tel Aviv", size: .small,

@@ -45,6 +45,7 @@ struct CardPalette {
         case .mail: "#D93025"
         case .tasks: "#3949AB"
         case .drive: "#188038"
+        case .keep: "#F9AB00"
         case .calendar: "#1A73E8"
         case .todo: "#3949AB"
         case .reminders: "#5E35B1"
@@ -71,7 +72,7 @@ struct CardPalette {
         case .todo, .reminders, .tasks: "#A9B5A0"
         case .calendar, .mail: "#BDB6AA"
         case .nowPlaying, .games: "#C9A98A"
-        case .workspaces, .recents, .inbox, .drive: "#9FA9B5"
+        case .workspaces, .recents, .inbox, .drive, .keep: "#9FA9B5"
         }
         return Color(hex: hex)!
     }, body: { _ in Color(hex: "#FBFAF7")! })

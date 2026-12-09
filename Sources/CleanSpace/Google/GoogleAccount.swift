@@ -28,6 +28,8 @@ final class GoogleAccount: ObservableObject {
         "https://www.googleapis.com/auth/gmail.readonly",
         "https://www.googleapis.com/auth/tasks",
         "https://www.googleapis.com/auth/drive.metadata.readonly",
+        // Keep has no read-only scope.
+        "https://www.googleapis.com/auth/keep",
     ]
 
     /// The OAuth client from Google Cloud (type "Desktop app"). Google says a
@@ -144,6 +146,7 @@ final class GoogleAccount: ObservableObject {
         }
         Keychain.delete("refreshToken")
         UserDefaults.standard.removeObject(forKey: "google.email")
+        UserDefaults.standard.removeObject(forKey: "google.scopes")
         accessToken = nil
         refreshStatus()
     }
@@ -155,6 +158,7 @@ final class GoogleAccount: ObservableObject {
             ])
             guard let refresh = token.refresh_token else { throw GoogleError.message("Google didn't return a refresh token.") }
             Keychain.set(refresh, for: "refreshToken")
+            remember(scopes: token.scope)
             accessToken = token.access_token
             accessExpiry = Date().addingTimeInterval(TimeInterval(token.expires_in ?? 3000) - 60)
             let email = Self.email(fromIDToken: token.id_token) ?? "Google account"
@@ -189,12 +193,27 @@ final class GoogleAccount: ObservableObject {
         return (c.client_id, secret)
     }
 
+    /// What the user allowed, as Google last reported it (nil until a token arrives).
+    var grantedScopes: Set<String>? {
+        UserDefaults.standard.string(forKey: "google.scopes").map { Set($0.split(separator: " ").map(String.init)) }
+    }
+
+    /// False only when Google said the scope wasn't granted.
+    func allows(_ scope: String) -> Bool { grantedScopes?.contains(scope) ?? true }
+
+    private func remember(scopes: String?) {
+        guard let scopes else { return }
+        UserDefaults.standard.set(scopes, forKey: "google.scopes")
+        objectWillChange.send()
+    }
+
     /// A valid access token, refreshed when it's about to expire.
     func token() async throws -> String {
         if let accessToken, accessExpiry > Date() { return accessToken }
         guard let refresh = Keychain.get("refreshToken") else { throw GoogleError.signedOut }
         do {
             let t = try await tokenRequest(["refresh_token": refresh, "grant_type": "refresh_token"])
+            remember(scopes: t.scope)
             accessToken = t.access_token
             accessExpiry = Date().addingTimeInterval(TimeInterval(t.expires_in ?? 3000) - 60)
             return t.access_token
@@ -211,6 +230,7 @@ final class GoogleAccount: ObservableObject {
         var expires_in: Int?
         var refresh_token: String?
         var id_token: String?
+        var scope: String?
     }
 
     private func tokenRequest(_ fields: [String: String]) async throws -> TokenResponse {

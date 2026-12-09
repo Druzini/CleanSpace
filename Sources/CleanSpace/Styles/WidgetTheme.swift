@@ -25,6 +25,7 @@ extension WidgetKind {
         case .mail: Color(hex: "#EA4335")!
         case .tasks: Color(hex: "#3949AB")!
         case .drive: Color(hex: "#188038")!
+        case .keep: Color(hex: "#F9AB00")!
         }
     }
 }

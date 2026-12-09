@@ -35,7 +35,7 @@ struct CellRect: Hashable {
 enum WidgetKind: String, Codable, CaseIterable, Identifiable {
     case clock, weather, calendar, reminders, system, notes, todo, workspaces, recents, inbox
     case pomodoro, nowPlaying, games, mail
-    case tasks, drive
+    case tasks, drive, keep
 
     var id: String { rawValue }
 
@@ -57,6 +57,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .mail: "Gmail"
         case .tasks: "Google Tasks"
         case .drive: "Drive"
+        case .keep: "Google Keep"
         }
     }
 
@@ -78,6 +79,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .mail: "envelope"
         case .tasks: "checkmark.circle"
         case .drive: "externaldrive"
+        case .keep: "note.text"
         }
     }
 
@@ -99,6 +101,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .mail: "Unread Gmail from your Google account, Apple Mail, or Gmail open in your browser."
         case .tasks: "Your Google Tasks. Check them off and add new ones."
         case .drive: "Recent files and storage from Google Drive."
+        case .keep: "Your pinned and latest notes and lists from Google Keep."
         }
     }
 
@@ -121,6 +124,7 @@ enum WidgetKind: String, Codable, CaseIterable, Identifiable {
         case .mail: [.medium, .small, .large, .tall]
         case .tasks: [.tall, .medium, .large, .small]
         case .drive: [.tall, .medium, .large, .small]
+        case .keep: [.tall, .medium, .large, .small]
         }
     }
 }

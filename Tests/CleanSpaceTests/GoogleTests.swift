@@ -36,6 +36,23 @@ struct GoogleAuthTests {
 }
 
 struct GoogleDataTests {
+    @Test func readsKeepNotesNewestFirst() throws {
+        let json = #"""
+        {"notes":[
+          {"name":"notes/a","title":"Old","body":{"text":{"text":"hello"}},"updateTime":"2026-01-01T10:00:00.000Z"},
+          {"name":"notes/b","title":"List","body":{"list":{"listItems":[{"text":{"text":"Milk"},"checked":true},{"text":{"text":"Eggs"}}]}},"updateTime":"2026-03-01T10:00:00Z"},
+          {"name":"notes/c","title":"Gone","trashed":true,"updateTime":"2026-04-01T10:00:00Z"}
+        ]}
+        """#
+        let page = try JSONDecoder().decode(KeepAPI.Page.self, from: Data(json.utf8))
+        let notes = KeepAPI.sorted(page.notes ?? [])
+        #expect(notes.map(\.title) == ["List", "Old"])
+        #expect(notes[0].items.map(\.text) == ["Milk", "Eggs"])
+        #expect(notes[0].items[0].checked)
+        #expect(notes[1].text == "hello")
+        #expect(notes[0].link?.absoluteString == "https://keep.google.com/#NOTE/b")
+    }
+
     @Test func dueDayIsTheSameDayInLocalTime() {
         let t = GoogleTask(id: "1", title: "x", status: "needsAction", due: "2026-12-13T00:00:00.000Z")
         let c = Calendar.current.dateComponents([.year, .month, .day, .hour], from: t.dueDate!)
