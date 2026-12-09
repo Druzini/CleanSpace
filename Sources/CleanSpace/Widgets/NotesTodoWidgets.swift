@@ -202,11 +202,18 @@ struct ListDoneState: View {
 struct NotesWidget: View {
     let widget: WidgetInstance
     @EnvironmentObject private var home: HomeStore
+    @Environment(\.nativeLook) private var native
 
     var body: some View {
+        if native {
+            NoteNative(text: home.binding(widget.id, "text"), size: widget.size,
+                       fontSize: CGFloat(Double(widget.string("fontSize", "14")) ?? 14),
+                       handwritten: widget.string("hand") == "1")
+        } else {
         NoteContent(text: home.binding(widget.id, "text"), size: widget.size,
                     fontSize: CGFloat(Double(widget.string("fontSize", "14")) ?? 14),
                     handwritten: widget.string("hand") == "1")
+        }
     }
 }
 
@@ -262,11 +269,18 @@ struct TodoWidget: View {
     @EnvironmentObject private var home: HomeStore
 
     private var items: [TodoItem] { TodoList.decode(widget.config["items"]) }
+    @Environment(\.nativeLook) private var native
 
     var body: some View {
+        if native {
+            TodoNative(title: widget.string("title", "To-Do").isEmpty ? "To-Do" : widget.string("title", "To-Do"),
+                       items: items, hideDone: widget.bool("hideDone", false), size: widget.size,
+                       toggle: toggle, delete: delete, add: add, clearDone: clearDone)
+        } else {
         TodoContent(title: widget.string("title", "To-Do").isEmpty ? "To-Do" : widget.string("title", "To-Do"),
                     items: items, hideDone: widget.bool("hideDone", false),
                     toggle: toggle, delete: delete, add: add, clearDone: clearDone)
+        }
     }
 
     private func save(_ items: [TodoItem]) { home.set(widget.id, "items", TodoList.encode(items)) }

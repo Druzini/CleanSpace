@@ -116,8 +116,18 @@ extension RecentsPanel {
 struct InboxPanel: View {
     @EnvironmentObject private var inbox: InboxMonitor
     @EnvironmentObject private var cleaner: DesktopCleaner
+    @Environment(\.nativeLook) private var native
 
     var body: some View {
+        if native {
+            InboxNative(items: inbox.items, filed: cleaner.lastResult?.moves.count,
+                        clean: { cleaner.cleanDesktop(); inbox.refresh() }, undo: { cleaner.undoLast() })
+        } else {
+            classic
+        }
+    }
+
+    private var classic: some View {
         GlassPanel(title: "Inbox", systemImage: "tray.and.arrow.down",
                    accessory: AnyView(cleanButton)) {
             if inbox.items.isEmpty {

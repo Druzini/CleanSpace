@@ -9,6 +9,8 @@ enum AppBrand: String, CaseIterable {
     case gmail, googleCalendar, googleTasks, googleDrive, googleKeep
     case appleCalendar, reminders, notes, weather, clock, music, activityMonitor, finder, games
     case spotify, youTubeMusic, youTube, soundCloud
+    /// Our own widgets: drawn here, nothing to load.
+    case cleanSpace
 
     /// Google product icons (gstatic "branding/product").
     var remoteURL: URL? {
@@ -59,6 +61,7 @@ enum AppBrand: String, CaseIterable {
         case .clock: "clock"
         case .music, .spotify, .youTubeMusic, .soundCloud: "music.note"
         case .youTube: "play.rectangle.fill"
+        case .cleanSpace: "sparkles"
         case .activityMonitor: "gauge.with.dots.needle.33percent"
         case .finder: "folder"
         case .games: "gamecontroller"
@@ -115,7 +118,9 @@ struct AppLogo: View {
 
     var body: some View {
         Group {
-            if let img = store.image(brand) {
+            if brand == .cleanSpace {
+                CleanSpaceMark()
+            } else if let img = store.image(brand) {
                 Image(nsImage: img).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
             } else {
                 Image(systemName: brand.fallbackSymbol).font(.system(size: size * 0.8))

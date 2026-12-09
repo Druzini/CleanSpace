@@ -383,10 +383,24 @@ enum SnapshotTool {
                                     M3EmptyState(symbol: "exclamationmark.triangle", title: "Google only lets Workspace organizations read Keep notes through its API", actionTitle: "Open Keep", action: {})
                                 }))
                             }
+                            HStack(alignment: .top, spacing: 16) {
+                                let todos = [TodoItem(title: "Send the deck to Noa"), TodoItem(title: "Order a new charger"),
+                                             TodoItem(title: "Plan the weekend"), TodoItem(title: "Renew the domain", done: true)]
+                                let home = FileManager.default.homeDirectoryForCurrentUser
+                                let files = [("Downloads", "Invoice 2026-12.pdf", 1800.0), ("Downloads", "Screenshot 2026-12-09.png", 7200),
+                                             ("Desktop", "Notes from the meeting.txt", day), ("Downloads", "Photos.zip", 2 * day)]
+                                    .map { FileItem(url: home.appendingPathComponent($0.0).appendingPathComponent($0.1), date: now.addingTimeInterval(-$0.2)) }
+                                let sys = SystemSnapshot.sample()
+                                card(.notes, .small, AnyView(NoteNative(text: .constant("Wi-Fi at the studio: ask Dana"), size: .small)))
+                                card(.inbox, .large, AnyView(InboxNative(items: files, now: now)))
+                                card(.system, .small, AnyView(SystemNative(snapshot: sys, size: .small)))
+                                card(.todo, .tall, AnyView(TodoNative(title: "To-Do", items: todos, size: .tall)))
+                                card(.system, .large, AnyView(SystemNative(snapshot: sys, size: .large)))
+                            }
                         }
                         .padding(24)
                     }.injecting(state)
-                    if let rep = render(sheet, size: CGSize(width: 1760, height: 2240), wait: 3) {
+                    if let rep = render(sheet, size: CGSize(width: 1760, height: 2660), wait: 3) {
                         write(rep, to: options.out.appendingPathComponent("google-\(styleID).png"))
                         print("✓ google-\(styleID)")
                     }

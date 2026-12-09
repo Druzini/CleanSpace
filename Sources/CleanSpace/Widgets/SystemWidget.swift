@@ -339,11 +339,18 @@ final class SystemMonitor: ObservableObject {
 struct SystemWidget: View {
     let widget: WidgetInstance
     @ObservedObject private var monitor = SystemMonitor.shared
+    @Environment(\.nativeLook) private var native
 
     var body: some View {
         // Fixed for this view's life, so start and stop always pair up.
         let apps = widget.size.h >= 4
-        SystemContent(snapshot: monitor.snapshot, size: widget.size, shows: .init(widget: widget))
+        Group {
+            if native {
+                SystemNative(snapshot: monitor.snapshot, size: widget.size, shows: .init(widget: widget))
+            } else {
+                SystemContent(snapshot: monitor.snapshot, size: widget.size, shows: .init(widget: widget))
+            }
+        }
             .onAppear { monitor.start(apps: apps) }
             .onDisappear { monitor.stop(apps: apps) }
             .id(apps)
