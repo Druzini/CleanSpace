@@ -62,3 +62,52 @@ struct PhotoLibraryTests {
         return try #require(rep.representation(using: .png, properties: [:]))
     }
 }
+
+struct PhotoAnalysisTests {
+    /// A dark-blue photo with one bright, detailed patch in the upper right.
+    private static func scene() throws -> CGImage {
+        let w = 1600, h = 1000
+        let ctx = try #require(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        ctx.setFillColor(CGColor(srgbRed: 0.05, green: 0.08, blue: 0.25, alpha: 1))
+        ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+        // CoreGraphics origin is bottom-left: this is the top-right area.
+        for i in 0..<20 {
+            ctx.setFillColor(i % 2 == 0 ? CGColor(srgbRed: 1, green: 0.6, blue: 0.1, alpha: 1)
+                                        : CGColor(srgbRed: 1, green: 1, blue: 0.9, alpha: 1))
+            ctx.fill(CGRect(x: 1100 + i * 20, y: 650, width: 20, height: 250))
+        }
+        return try #require(ctx.makeImage())
+    }
+
+    @Test func findsBrightnessColorsAndTheBusyCorner() throws {
+        let a = try #require(PhotoAnalyzer.analyze(try Self.scene()))
+        #expect(a.isDark)
+        #expect(a.mood.contains(.dark) && a.mood.contains(.calm))
+        #expect((3...5).contains(a.palette.count))
+        #expect(a.palette.first == "#0D1440")   // the background, most common first
+        // Stripes at x 1100–1500 of 1600, top 10–35%: columns 11–14, rows 1–3.
+        #expect(!a.isQuiet(column: 12, row: 2))
+        #expect(a.isQuiet(column: 2, row: 7))
+        #expect(a.quietShare > 0.7)
+        #expect(a.interest.count == PhotoAnalysis.columns * PhotoAnalysis.rows)
+    }
+
+    @MainActor @Test func importAnalysesOnceAndStores() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("cs-analysis-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let source = root.appendingPathComponent("in")
+        try FileManager.default.createDirectory(at: source, withIntermediateDirectories: true)
+        let rep = NSBitmapImageRep(cgImage: try Self.scene())
+        try #require(rep.representation(using: .png, properties: [:])).write(to: source.appendingPathComponent("a.png"))
+
+        let library = PhotoLibrary(folder: root.appendingPathComponent("lib"))
+        await library.importFolder(source)
+        let photo = try #require(library.photos.first)
+        #expect(library.analysis(of: photo)?.isDark == true)
+        #expect(library.analysis(atPath: library.url(of: photo).path) != nil)
+        let reopened = PhotoLibrary(folder: root.appendingPathComponent("lib"))
+        #expect(reopened.analysis(of: photo) == library.analysis(of: photo))
+    }
+}

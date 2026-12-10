@@ -156,6 +156,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         state.runSetup = { [weak self] in self?.showSetup() }
         if CommandLine.arguments.contains("--benchmark-styles") { StyleBenchmark.run(state) }
+        // Photos imported before the analysis existed (or by an older version) get analysed once.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(6))
+            await PhotoLibrary.shared.analyzeMissing()
+        }
         // `--import-wallpapers=<folder>` adds a folder of photos to the wallpaper library.
         if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--import-wallpapers=") }) {
             let folder = URL(fileURLWithPath: (String(arg.dropFirst("--import-wallpapers=".count)) as NSString).expandingTildeInPath)

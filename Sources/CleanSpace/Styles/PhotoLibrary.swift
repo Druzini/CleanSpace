@@ -28,11 +28,15 @@ final class PhotoLibrary: ObservableObject {
     static let shared = PhotoLibrary()
 
     @Published private(set) var photos: [LibraryPhoto] = []
+    /// Analysis per photo id, in `analysis.json`. Filled in the background.
+    @Published private(set) var analyses: [String: PhotoAnalysis] = [:]
+    private var analyzing = false
     let folder: URL
 
     init(folder: URL = AppEnvironment.dataDirectory().appendingPathComponent("wallpapers", isDirectory: true)) {
         self.folder = folder
         photos = Self.load(from: folder)
+        analyses = Self.loadAnalyses(from: folder)
     }
 
     var photosFolder: URL { folder.appendingPathComponent("photos", isDirectory: true) }
@@ -77,6 +81,7 @@ final class PhotoLibrary: ObservableObject {
             }
         }
         if result.added > 0 { save() }
+        await analyzeMissing()
         return result
     }
 
@@ -84,6 +89,8 @@ final class PhotoLibrary: ObservableObject {
         try? FileManager.default.removeItem(at: url(of: photo))
         try? FileManager.default.removeItem(at: previewURL(of: photo))
         photos.removeAll { $0.id == photo.id }
+        analyses[photo.id] = nil
+        saveAnalyses()
         save()
     }
 
@@ -154,6 +161,41 @@ final class PhotoLibrary: ObservableObject {
     }
 
     // MARK: - Storage
+
+    func analysis(of photo: LibraryPhoto) -> PhotoAnalysis? { analyses[photo.id] }
+
+    /// The analysis for a wallpaper path, when it's a library photo.
+    func analysis(atPath path: String) -> PhotoAnalysis? { photo(atPath: path).flatMap { analyses[$0.id] } }
+
+    /// Analyses photos that have no current analysis, one at a time off the main thread.
+    func analyzeMissing() async {
+        guard !analyzing else { return }
+        analyzing = true
+        defer { analyzing = false }
+        var changed = false
+        for photo in photos where analyses[photo.id]?.version != PhotoAnalysis.currentVersion {
+            let url = url(of: photo)
+            if let result = await Task.detached(priority: .utility, operation: { PhotoAnalyzer.analyze(url) }).value {
+                analyses[photo.id] = result
+                changed = true
+            }
+        }
+        if changed { saveAnalyses() }
+    }
+
+    private var analysisURL: URL { folder.appendingPathComponent("analysis.json") }
+
+    private func saveAnalyses() {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        try? encoder.encode(analyses).write(to: analysisURL, options: .atomic)
+    }
+
+    private static func loadAnalyses(from folder: URL) -> [String: PhotoAnalysis] {
+        guard let data = try? Data(contentsOf: folder.appendingPathComponent("analysis.json")),
+              let value = try? JSONDecoder().decode([String: PhotoAnalysis].self, from: data) else { return [:] }
+        return value
+    }
 
     private func save() {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

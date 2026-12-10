@@ -525,6 +525,29 @@ enum SnapshotTool {
         for photo in library.photos {
             print("   \(photo.id)  \(photo.pixelWidth)x\(photo.pixelHeight)  \(photo.credit ?? "-")")
         }
+        // Analysis review: each photo with its busy cells, subjects, palette and mood.
+        let analysisSheet = LazyVGrid(columns: Array(repeating: GridItem(.fixed(420), spacing: 18), count: 4), spacing: 18) {
+            ForEach(library.photos) { photo in
+                if let analysis = library.analysis(of: photo) {
+                    AnalysisTile(photo: photo, analysis: analysis, preview: library.previewURL(of: photo))
+                }
+            }
+        }
+        .padding(24)
+        .background(Color(white: 0.12))
+        .environment(\.colorScheme, .dark)
+        let sheetSize = NSHostingView(rootView: analysisSheet).fittingSize
+        if let rep = render(analysisSheet, size: sheetSize, wait: 0.5) {
+            write(rep, to: options.out.appendingPathComponent("photo-analysis.png"))
+            print("✓ photo-analysis")
+        }
+        for photo in library.photos {
+            guard let a = library.analysis(of: photo) else { print("   ⚠️ no analysis: \(photo.id)"); continue }
+            print(String(format: "   %@  lum %.2f  quiet %2.0f%%  subjects %d  %@  %@", photo.photographer ?? "-",
+                         a.luminance, a.quietShare * 100, a.subjects.count,
+                         a.mood.map(\.rawValue).joined(separator: ","), a.palette.joined(separator: " ")))
+        }
+
         var path: String? = nil
         let gallery = PhotoGallery(selectedPath: Binding(get: { path }, set: { path = $0 }), library: library, columns: 6)
             .padding(24)
@@ -672,6 +695,56 @@ enum SnapshotTool {
             i += 1
         }
         return o
+    }
+}
+
+/// A photo with its analysis drawn on top: busy cells shaded red, quiet ones
+/// left clear, Vision's subjects outlined, then palette and mood below.
+private struct AnalysisTile: View {
+    let photo: LibraryPhoto
+    let analysis: PhotoAnalysis
+    let preview: URL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Color.clear.frame(width: 420, height: 263)
+                .overlay {
+                    if let image = NSImage(contentsOf: preview) { Image(nsImage: image).resizable() }
+                }
+                .overlay {
+                    GeometryReader { geo in
+                        let cw = geo.size.width / CGFloat(PhotoAnalysis.columns)
+                        let ch = geo.size.height / CGFloat(PhotoAnalysis.rows)
+                        ForEach(0..<(PhotoAnalysis.columns * PhotoAnalysis.rows), id: \.self) { i in
+                            let v = analysis.interest[i]
+                            Rectangle()
+                                .fill(v < 0.35 ? Color.green.opacity(0.18) : Color.red.opacity(0.15 + v * 0.35))
+                                .frame(width: cw - 1, height: ch - 1)
+                                .offset(x: CGFloat(i % PhotoAnalysis.columns) * cw, y: CGFloat(i / PhotoAnalysis.columns) * ch)
+                        }
+                        ForEach(Array(analysis.subjects.enumerated()), id: \.offset) { _, r in
+                            Rectangle().strokeBorder(.yellow, lineWidth: 2)
+                                .frame(width: r.width * geo.size.width, height: r.height * geo.size.height)
+                                .offset(x: r.minX * geo.size.width, y: r.minY * geo.size.height)
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            HStack(spacing: 4) {
+                ForEach(analysis.palette, id: \.self) { hex in
+                    RoundedRectangle(cornerRadius: 3).fill(Color(hex: hex) ?? .gray).frame(width: 26, height: 16)
+                }
+                Spacer()
+                Text(String(format: "lum %.2f · quiet %.0f%%", analysis.luminance, analysis.quietShare * 100))
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            HStack {
+                Text(photo.photographer ?? "Photo").font(.caption.weight(.semibold))
+                Spacer()
+                Text(analysis.mood.map(\.rawValue).joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 420)
     }
 }
 
