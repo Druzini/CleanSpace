@@ -64,6 +64,60 @@ struct PhotoLibraryTests {
 }
 
 struct PhotoAnalysisTests {
+    private static func canvas(_ draw: (CGContext, Int, Int) -> Void) throws -> CGImage {
+        let w = 1600, h = 1000
+        let ctx = try #require(CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                         space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                         bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        draw(ctx, w, h)
+        return try #require(ctx.makeImage())
+    }
+
+    private static func hex(_ v: UInt32) -> CGColor {
+        CGColor(srgbRed: CGFloat((v >> 16) & 0xFF) / 255, green: CGFloat((v >> 8) & 0xFF) / 255,
+                blue: CGFloat(v & 0xFF) / 255, alpha: 1)
+    }
+
+    /// Dark trees in photo columns 0–3 and 12–15, a bright path in columns 6–9, mid green between.
+    static func forest() throws -> CGImage {
+        try canvas { ctx, w, h in
+            ctx.setFillColor(hex(0x506040)); ctx.fill(CGRect(x: 0, y: 0, width: w, height: h))
+            ctx.setFillColor(hex(0x101810))
+            ctx.fill(CGRect(x: 0, y: 0, width: 400, height: h)); ctx.fill(CGRect(x: 1200, y: 0, width: 400, height: h))
+            ctx.setFillColor(hex(0xF0D8A0)); ctx.fill(CGRect(x: 600, y: 0, width: 400, height: h))
+        }
+    }
+
+    /// Bright sky above `split` (from the top), dark land below.
+    static func twoBands(split: Double) throws -> CGImage {
+        try canvas { ctx, w, h in
+            let land = CGFloat(Double(h) * (1 - split))
+            ctx.setFillColor(hex(0xC8B0A0)); ctx.fill(CGRect(x: 0, y: land, width: CGFloat(w), height: CGFloat(h) - land))
+            ctx.setFillColor(hex(0x181818)); ctx.fill(CGRect(x: 0, y: 0, width: CGFloat(w), height: land))
+        }
+    }
+
+    @Test func findsMassesAndLight() throws {
+        let a = try #require(PhotoAnalyzer.analyze(try Self.forest()))
+        #expect(a.version == 3)
+        #expect(a.mass(column: 1, row: 5) > 0.6 && a.mass(column: 14, row: 5) > 0.6)
+        #expect(a.light(column: 7, row: 5) > 0.6)
+        #expect(a.mass(column: 7, row: 5) < 0.2 && a.light(column: 1, row: 5) < 0.2)
+        #expect(a.brightness?.count == PhotoAnalysis.columns * PhotoAnalysis.rows)
+    }
+
+    @Test func findsTheHorizon() throws {
+        let a = try #require(PhotoAnalyzer.analyze(try Self.twoBands(split: 0.55)))
+        #expect(abs((a.horizon ?? -1) - 0.55) < 0.08)
+        #expect(a.mass(column: 8, row: 8) > 0.6)
+    }
+
+    @Test func version2AnalysisStillDecodes() throws {
+        let v2 = ##"{"version":2,"luminance":0.3,"topLuminance":0.2,"palette":["#000000"],"colorfulness":0.1,"warmth":0,"interest":[],"subjects":[],"mood":["dark"]}"##
+        let a = try JSONDecoder().decode(PhotoAnalysis.self, from: Data(v2.utf8))
+        #expect(a.version < PhotoAnalysis.currentVersion && a.mass == nil && a.mass(column: 0, row: 0) == 0)
+    }
+
     /// A dark-blue photo with one bright, detailed patch in the upper right.
     private static func scene() throws -> CGImage {
         let w = 1600, h = 1000

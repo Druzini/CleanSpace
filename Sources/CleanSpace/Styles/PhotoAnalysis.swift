@@ -9,7 +9,7 @@ import Vision
 /// whole photo (0…1, origin top-left), so it holds for any screen.
 struct PhotoAnalysis: Codable, Hashable {
     /// Bump when the analysis changes, so stored results are redone.
-    static let currentVersion = 2
+    static let currentVersion = 3
     static let columns = 16
     static let rows = 10
 
@@ -32,6 +32,14 @@ struct PhotoAnalysis: Codable, Hashable {
     var mood: [Mood]
     /// Width ÷ height of the upright photo (needed to know how it's cropped on a screen).
     var aspect: Double? = nil
+    /// Mean brightness per cell, 0 … 1, laid out like `interest` (version 3 on).
+    var brightness: [Double]? = nil
+    /// Per cell, 0 … 1: dark, solid ground for widgets (trees, mountains, land).
+    var mass: [Double]? = nil
+    /// Per cell, 0 … 1: a light source or glow (sun, moon, lit path) to keep open.
+    var light: [Double]? = nil
+    /// Where the horizon runs, 0 (top) … 1 (bottom), when the photo has one.
+    var horizon: Double? = nil
 
     enum Mood: String, Codable, CaseIterable {
         case bright, dark, warm, cool, vivid, muted, calm, busy
@@ -40,6 +48,8 @@ struct PhotoAnalysis: Codable, Hashable {
     var isDark: Bool { luminance < 0.45 }
 
     func interest(column: Int, row: Int) -> Double { interest[row * Self.columns + column] }
+    func mass(column: Int, row: Int) -> Double { mass?[row * Self.columns + column] ?? 0 }
+    func light(column: Int, row: Int) -> Double { light?[row * Self.columns + column] ?? 0 }
 
     /// Cells quiet enough to place widgets over.
     func isQuiet(column: Int, row: Int, threshold: Double = 0.35) -> Bool {
@@ -104,10 +114,99 @@ enum PhotoAnalyzer {
         let quiet = Double(interest.filter { $0 < 0.35 }.count) / Double(interest.count)
         mood.append(quiet > 0.5 ? .calm : .busy)
 
+        let brightness = brightnessGrid(lum, width: w, height: h)
+        let (mass, light) = massAndLight(brightness, subjects: subjects)
         return PhotoAnalysis(luminance: luminance, topLuminance: top / Double(topRows * w),
                              palette: palette(pixels, count: w * h), colorfulness: colorfulness, warmth: warmthValue,
                              interest: interest, subjects: subjects, mood: mood,
-                             aspect: Double(image.width) / Double(max(1, image.height)))
+                             aspect: Double(image.width) / Double(max(1, image.height)),
+                             brightness: brightness, mass: mass, light: light,
+                             horizon: horizon(lum, width: w, height: h))
+    }
+
+    // MARK: - Masses and light
+
+    /// How strongly a cell's distance from the median brightness turns into mass or light.
+    static let massGain = 1.3
+    static let lightGain = 1.3
+
+    /// Mean luminance per grid cell.
+    static func brightnessGrid(_ lum: [Double], width w: Int, height h: Int) -> [Double] {
+        let cols = PhotoAnalysis.columns, rows = PhotoAnalysis.rows
+        var sums = [Double](repeating: 0, count: cols * rows), counts = sums
+        for y in 0..<h {
+            for x in 0..<w {
+                let cell = min(rows - 1, y * rows / h) * cols + min(cols - 1, x * cols / w)
+                sums[cell] += lum[y * w + x]
+                counts[cell] += 1
+            }
+        }
+        return sums.indices.map { counts[$0] > 0 ? sums[$0] / counts[$0] : 0 }
+    }
+
+    /// Mass: darker than the photo's median and held up by dark neighbours, never
+    /// part of a subject. Light: much brighter than the median, plus a cell of glow
+    /// around a bright subject (a moon).
+    static func massAndLight(_ b: [Double], subjects: [CGRect]) -> (mass: [Double], light: [Double]) {
+        let cols = PhotoAnalysis.columns, rows = PhotoAnalysis.rows
+        let median = b.sorted()[b.count / 2]
+        let raw = b.map { max(0, min(1, (median - $0) / max(median, 0.05) * massGain)) }
+        var light = b.map { max(0, min(1, ($0 - median) / max(1 - median, 0.05) * lightGain)) }
+        func cells(in r: CGRect, grow: Int) -> [Int] {
+            let c0 = max(0, Int(r.minX * Double(cols)) - grow), c1 = min(cols - 1, Int(r.maxX * Double(cols) - 0.001) + grow)
+            let r0 = max(0, Int(r.minY * Double(rows)) - grow), r1 = min(rows - 1, Int(r.maxY * Double(rows) - 0.001) + grow)
+            guard c0 <= c1, r0 <= r1 else { return [] }
+            return (r0...r1).flatMap { row in (c0...c1).map { row * cols + $0 } }
+        }
+        var inSubject = Set<Int>()
+        for s in subjects where s.width * s.height < 0.25 {
+            let own = cells(in: s, grow: 0)
+            inSubject.formUnion(own)
+            let mean = own.isEmpty ? 0 : own.map { b[$0] }.reduce(0, +) / Double(own.count)
+            if mean > median { for i in cells(in: s, grow: 1) { light[i] = max(light[i], 0.8) } }
+        }
+        var mass = [Double](repeating: 0, count: b.count)
+        for row in 0..<rows {
+            for col in 0..<cols {
+                let i = row * cols + col
+                guard !inSubject.contains(i) else { continue }
+                let around = [(col - 1, row), (col + 1, row), (col, row - 1), (col, row + 1)]
+                    .filter { $0.0 >= 0 && $0.0 < cols && $0.1 >= 0 && $0.1 < rows }
+                    .map { raw[$0.1 * cols + $0.0] }
+                let support = around.isEmpty ? 0 : around.reduce(0, +) / Double(around.count)
+                mass[i] = raw[i] * (0.5 + 0.5 * support)
+            }
+        }
+        return (mass, light)
+    }
+
+    /// The pixel row where brightness steps most, if the step runs across most of
+    /// the width (≥ 70% of 16 bands). Compares 3 rows above with 3 below.
+    static func horizon(_ lum: [Double], width w: Int, height h: Int) -> Double? {
+        let bands = PhotoAnalysis.columns
+        guard h > 8 else { return nil }
+        // Mean per pixel row and band.
+        var rowBand = [[Double]](repeating: [Double](repeating: 0, count: bands), count: h)
+        for y in 0..<h {
+            var sums = [Double](repeating: 0, count: bands), counts = sums
+            for x in 0..<w { let bnd = min(bands - 1, x * bands / w); sums[bnd] += lum[y * w + x]; counts[bnd] += 1 }
+            rowBand[y] = sums.indices.map { counts[$0] > 0 ? sums[$0] / counts[$0] : 0 }
+        }
+        var best: (y: Int, step: Double)?
+        for y in 3..<(h - 3) {
+            var total = 0.0, strong = 0
+            for bnd in 0..<bands {
+                let above = (y - 3..<y).map { rowBand[$0][bnd] }.reduce(0, +) / 3
+                let below = (y..<y + 3).map { rowBand[$0][bnd] }.reduce(0, +) / 3
+                let d = abs(above - below)
+                total += d
+                if d > 0.1 { strong += 1 }
+            }
+            guard Double(strong) >= Double(bands) * 0.7 else { continue }
+            let step = total / Double(bands)
+            if best == nil || step > best!.step { best = (y, step) }
+        }
+        return best.map { Double($0.y) / Double(h) }
     }
 
     // MARK: - Pieces
