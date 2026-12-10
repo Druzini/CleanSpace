@@ -442,6 +442,15 @@ final class HomeStore: ObservableObject {
         return .empty(columns: metrics.columns, rows: metrics.rows)
     }
 
+    /// The photo's masses and light on the style's grid; nil for gradients,
+    /// built-in scenes and photos not analysed yet.
+    func wallpaperMap(for style: Style) -> WallpaperMap? {
+        guard let path = style.customWallpaperPath, let a = PhotoAnalysisIndex.shared.analysis(atPath: path),
+              a.mass != nil else { return nil }
+        let size = screenSize ?? previewScreen
+        return .from(a, screen: size, metrics: HomeGridMetrics(size: size, style: style))
+    }
+
     /// Moves the current widgets into the wallpaper's quiet areas (same widgets,
     /// same settings; sizes may shrink to fit).
     func arrangeAroundWallpaper() {

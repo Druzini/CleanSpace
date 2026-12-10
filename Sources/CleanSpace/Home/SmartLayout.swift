@@ -55,27 +55,19 @@ struct BusyMap: Equatable {
     static func from(_ analysis: PhotoAnalysis, photoAspect: Double, screen: CGSize, metrics: HomeGridMetrics) -> BusyMap {
         var map = BusyMap.empty(columns: metrics.columns, rows: metrics.rows)
         guard screen.width > 0, screen.height > 0, photoAspect > 0 else { return map }
-        // Displayed photo size in screen points, and how much is cut off each side.
-        let screenAspect = screen.width / screen.height
-        let shownW = photoAspect > screenAspect ? screen.height * photoAspect : screen.width
-        let shownH = photoAspect > screenAspect ? screen.height : screen.width / photoAspect
-        let cutX = (shownW - screen.width) / 2, cutY = (shownH - screen.height) / 2
-        func photoPoint(_ p: CGPoint) -> CGPoint { CGPoint(x: (p.x + cutX) / shownW, y: (p.y + cutY) / shownH) }
+        let crop = PhotoCrop(photoAspect: photoAspect, screen: screen)
 
         // Only distinct subjects count as "the subject": a box around half the photo is just "the view".
         let subjects = analysis.subjects.filter { $0.width * $0.height < 0.25 }
-        let pc = PhotoAnalysis.columns, pr = PhotoAnalysis.rows
         for row in 0..<metrics.rows {
             for col in 0..<metrics.columns {
                 // The cell plus half the gap around it: a widget's shadow and margin count too.
                 let f = metrics.frame(CellRect(col: col, row: row, w: 1, h: 1))
                     .insetBy(dx: -HomeGridMetrics.gap / 2, dy: -HomeGridMetrics.gap / 2)
-                let a = photoPoint(f.origin), b = photoPoint(CGPoint(x: f.maxX, y: f.maxY))
-                let area = CGRect(x: a.x, y: a.y, width: b.x - a.x, height: b.y - a.y)
-                let c0 = max(0, min(pc - 1, Int(a.x * Double(pc)))), c1 = max(0, min(pc - 1, Int(b.x * Double(pc))))
-                let r0 = max(0, min(pr - 1, Int(a.y * Double(pr)))), r1 = max(0, min(pr - 1, Int(b.y * Double(pr))))
+                let area = crop.photoRect(for: f)
+                let (cols, rowsRange) = PhotoCrop.cells(area)
                 var sum = 0.0, peak = 0.0, n = 0.0
-                for r in r0...r1 { for c in c0...c1 {
+                for r in rowsRange { for c in cols {
                     let v = analysis.interest(column: c, row: r)
                     sum += v; peak = max(peak, v); n += 1
                 } }
