@@ -156,6 +156,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         state.runSetup = { [weak self] in self?.showSetup() }
         if CommandLine.arguments.contains("--benchmark-styles") { StyleBenchmark.run(state) }
+        // `--import-wallpapers=<folder>` adds a folder of photos to the wallpaper library.
+        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--import-wallpapers=") }) {
+            let folder = URL(fileURLWithPath: (String(arg.dropFirst("--import-wallpapers=".count)) as NSString).expandingTildeInPath)
+            Task { @MainActor in
+                let r = await PhotoLibrary.shared.importFolder(folder)
+                NSLog("CleanSpace: imported wallpapers: \(r.added) added, \(r.duplicates) duplicates, \(r.failed) failed")
+            }
+        }
         // `--open-settings[=pane]` opens Settings at launch (for development and screenshots).
         if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--open-settings") }) {
             let name = arg.split(separator: "=").dropFirst().first.map(String.init) ?? ""

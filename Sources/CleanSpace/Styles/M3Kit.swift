@@ -27,7 +27,7 @@ extension WallpaperCache {
     /// counting most, so a grey sky with an orange sunset seeds orange.
     static func seed(_ path: String) -> Color? {
         if let cached = seeds[path] { return cached }
-        guard let cg = image(path)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        guard let cg = small(path) else { return nil }
         let side = 24
         var pixels = [UInt8](repeating: 0, count: side * side * 4)
         guard let ctx = CGContext(data: &pixels, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,

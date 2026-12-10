@@ -112,7 +112,8 @@ private struct StyleEditor: View {
                 .disabled(style.customWallpaperPath != nil)
                 HStack {
                     if let path = style.customWallpaperPath {
-                        Text(URL(fileURLWithPath: path).lastPathComponent).lineLimit(1).truncationMode(.middle)
+                        Text(PhotoLibrary.shared.photo(atPath: path)?.credit ?? URL(fileURLWithPath: path).lastPathComponent)
+                            .lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Button("Use Built-in Scene") { style.customWallpaperPath = nil }
                     } else {
@@ -120,6 +121,7 @@ private struct StyleEditor: View {
                     }
                     Button("Choose Image…") { chooseImage() }
                 }
+                PhotoGallery(selectedPath: $style.customWallpaperPath)
                 LabeledContent("Dim") { Slider(value: $style.dim, in: 0...0.6) }
             }
 

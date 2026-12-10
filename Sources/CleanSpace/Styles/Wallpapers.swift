@@ -9,8 +9,10 @@ struct WallpaperView: View {
 
     var body: some View {
         ZStack {
-            if let path = style.customWallpaperPath, let image = WallpaperCache.image(path) {
-                Image(nsImage: image).resizable().scaledToFill()
+            if let path = style.customWallpaperPath {
+                GeometryReader { geo in
+                    PhotoWallpaper(path: path, size: geo.size, waitForDecode: !cached)
+                }
             } else if cached {
                 GeometryReader { geo in
                     BakedWallpaper(kind: style.wallpaper, size: geo.size)
@@ -76,16 +78,100 @@ final class BakedWallpapers: ObservableObject {
     }
 }
 
-/// Decoded user wallpapers, kept so switching styles never re-reads the file.
+/// A photo wallpaper decoded at screen size on a background thread. Until it's
+/// ready the photo's average color fills the screen, so nothing blocks a switch.
+private struct PhotoWallpaper: View {
+    let path: String
+    let size: CGSize
+    /// Offscreen renders (snapshots) need the picture right away.
+    var waitForDecode = false
+    @ObservedObject private var store = DecodedPhotos.shared
+
+    var body: some View {
+        let maxPixel = Int(max(size.width, size.height) * store.scale)
+        if let image = waitForDecode ? store.decodeNow(path, maxPixel: maxPixel) : store.image(path, maxPixel: maxPixel) {
+            Image(decorative: image, scale: 1).resizable().scaledToFill()
+                .frame(width: size.width, height: size.height).clipped()
+        } else {
+            (WallpaperCache.averageColor(path) ?? .black)
+                .onAppear { store.decode(path, maxPixel: maxPixel) }
+        }
+    }
+}
+
+@MainActor
+final class DecodedPhotos: ObservableObject {
+    static let shared = DecodedPhotos()
+    @Published private var images: [String: CGImage] = [:]
+    private var pending: Set<String> = []
+    var scale: CGFloat { NSScreen.main?.backingScaleFactor ?? 2 }
+
+    /// Rounded up so small size changes reuse the same decode.
+    private func key(_ path: String, _ maxPixel: Int) -> String { "\(path)@\((maxPixel + 255) / 256 * 256)" }
+
+    func image(_ path: String, maxPixel: Int) -> CGImage? { images[key(path, maxPixel)] }
+
+    func decode(_ path: String, maxPixel: Int) {
+        guard maxPixel > 0 else { return }
+        let k = key(path, maxPixel)
+        guard images[k] == nil, !pending.contains(k) else { return }
+        pending.insert(k)
+        let target = (maxPixel + 255) / 256 * 256
+        Task.detached(priority: .userInitiated) {
+            let image = WallpaperCache.thumbnail(path, maxPixel: target)
+            await MainActor.run {
+                if let image { self.images[k] = image }
+                self.pending.remove(k)
+            }
+        }
+    }
+
+    func decodeNow(_ path: String, maxPixel: Int) -> CGImage? {
+        let k = key(path, maxPixel)
+        if let image = images[k] { return image }
+        let image = WallpaperCache.thumbnail(path, maxPixel: (maxPixel + 255) / 256 * 256)
+        images[k] = image
+        return image
+    }
+}
+
+/// Small facts about user wallpapers, read from tiny decodes (never the full image).
 @MainActor
 enum WallpaperCache {
-    private static var images: [String: NSImage] = [:]
+    /// Decodes the picture no larger than `maxPixel` on its long side, upright.
+    nonisolated static func thumbnail(_ path: String, maxPixel: Int) -> CGImage? {
+        guard let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil) else { return nil }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                        kCGImageSourceCreateThumbnailWithTransform: true,
+                                        kCGImageSourceShouldCacheImmediately: true,
+                                        kCGImageSourceThumbnailMaxPixelSize: maxPixel]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary)
+    }
 
-    static func image(_ path: String) -> NSImage? {
-        if let cached = images[path] { return cached }
-        guard let image = NSImage(contentsOfFile: path) else { return nil }
-        images[path] = image
+    private static var smalls: [String: CGImage] = [:]
+
+    /// A 64-pixel version used for colors and brightness.
+    static func small(_ path: String) -> CGImage? {
+        if let cached = smalls[path] { return cached }
+        let image = thumbnail(path, maxPixel: 64)
+        smalls[path] = image
         return image
+    }
+
+    private static var averages: [String: Color] = [:]
+
+    static func averageColor(_ path: String) -> Color? {
+        if let cached = averages[path] { return cached }
+        guard let cg = small(path) else { return nil }
+        var pixel = [UInt8](repeating: 0, count: 4)
+        guard let ctx = CGContext(data: &pixel, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                                  space: CGColorSpaceCreateDeviceRGB(),
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .medium
+        ctx.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        let color = Color(.sRGB, red: Double(pixel[0]) / 255, green: Double(pixel[1]) / 255, blue: Double(pixel[2]) / 255)
+        averages[path] = color
+        return color
     }
 
     private static var luminances: [String: Double] = [:]
@@ -93,7 +179,7 @@ enum WallpaperCache {
     /// Average brightness of the image, 0…1 (sampled at 16×16, cached).
     static func luminance(_ path: String) -> Double? {
         if let cached = luminances[path] { return cached }
-        guard let cg = image(path)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+        guard let cg = small(path) else { return nil }
         var pixels = [UInt8](repeating: 0, count: 16 * 16 * 4)
         guard let ctx = CGContext(data: &pixels, width: 16, height: 16, bitsPerComponent: 8, bytesPerRow: 64,
                                   space: CGColorSpaceCreateDeviceRGB(),

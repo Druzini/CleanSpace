@@ -21,6 +21,9 @@ enum SnapshotTool {
         var fromUser = false
         var picker = false
         var wait: TimeInterval = 1.5
+        /// A folder of photos: imports them into a throwaway library and renders
+        /// the gallery plus a home screen on the first photo.
+        var photos: URL? = nil
     }
 
     static func run(_ args: [String]) -> Int32 {
@@ -35,7 +38,11 @@ enum SnapshotTool {
         var sheet: [(String, NSBitmapImageRep)] = []
         var failures = 0
 
-        for size in options.sizes {
+        if let folder = options.photos {
+            failures += renderPhotos(folder, options: options)
+        }
+
+        for size in options.sizes where options.photos == nil || options.styles != nil {
             let state = freshState(fromUser: options.fromUser)
             let ids = options.styles ?? state.styles.styles.map(\.id)
             for id in ids {
@@ -505,6 +512,42 @@ enum SnapshotTool {
 
     private static var sandboxCount = 0
 
+    /// Imports `folder` into a sandbox library, then renders the gallery and the
+    /// first style on a few of the photos. Returns the number of failures.
+    private static func renderPhotos(_ folder: URL, options: Options) -> Int {
+        let state = freshState(fromUser: false)
+        let library = PhotoLibrary(folder: AppEnvironment.dataDirectory().appendingPathComponent("wallpapers"))
+        var result: PhotoLibrary.ImportResult?
+        Task { result = await library.importFolder(folder) }
+        while result == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        let r = result!
+        print("✓ imported \(r.added), duplicates \(r.duplicates), failed \(r.failed)")
+        for photo in library.photos {
+            print("   \(photo.id)  \(photo.pixelWidth)x\(photo.pixelHeight)  \(photo.credit ?? "-")")
+        }
+        var path: String? = nil
+        let gallery = PhotoGallery(selectedPath: Binding(get: { path }, set: { path = $0 }), library: library, columns: 6)
+            .padding(24)
+            .frame(width: 1400)
+            .background(Color(nsColor: .windowBackgroundColor))
+        let fitting = NSHostingView(rootView: gallery).fittingSize
+        guard let rep = render(gallery, size: fitting, wait: 0.5) else { return 1 }
+        write(rep, to: options.out.appendingPathComponent("photo-library.png"))
+        print("✓ photo-library")
+
+        let size = options.sizes[0]
+        for (n, photo) in library.photos.prefix(3).enumerated() {
+            state.applyStyle(options.styles?.first ?? "minimal", animated: false)
+            let photoPath = library.url(of: photo).path
+            state.styles.update(state.styles.activeID) { $0.customWallpaperPath = photoPath }
+            let scene = SnapshotScene(style: state.styles.active, size: size).injecting(state)
+            guard let rep = render(scene, size: size, wait: options.wait) else { return 1 }
+            write(rep, to: options.out.appendingPathComponent("photo-home-\(n + 1).png"))
+            print("✓ photo-home-\(n + 1)  \(photo.credit ?? "")")
+        }
+        return 0
+    }
+
     /// A new AppState over a private, empty data folder (optionally seeded with the user's files).
     private static func freshState(fromUser: Bool) -> AppState {
         sandboxCount += 1
@@ -623,6 +666,7 @@ enum SnapshotTool {
             case "--wait": guard let v = value(), let t = Double(v) else { return nil }; o.wait = t
             case "--from-user": o.fromUser = true
             case "--picker": o.picker = true
+            case "--photos": guard let v = value() else { return nil }; o.photos = URL(fileURLWithPath: v, isDirectory: true)
             default: return nil
             }
             i += 1
