@@ -123,4 +123,26 @@ struct CompositionTests {
         #expect(t / 20 < .milliseconds(10))
         #endif
     }
+
+    // MARK: - Headline
+
+    @Test func headlineSitsOverTheLightPath() throws {
+        let wings = [CellRect(col: 0, row: 0, w: 4, h: 8), CellRect(col: 14, row: 0, w: 4, h: 8)]
+        let center = try #require(Self.forestMap().headlineCenter(avoiding: wings))
+        #expect(abs(center - 0.5) < 0.08)
+    }
+
+    @Test func headlineMovesToTheBrightSideAwayFromAColumn() throws {
+        // Bright sky on the left (columns 2–7), a column of widgets on the right.
+        let map = WallpaperMap.synthetic(columns: 18, rows: 8, mass: { _, _ in 0.5 }, light: { _, _ in 0 },
+                                         topBrightness: { (2...7).contains($0) ? 0.9 : 0.3 })
+        let center = try #require(map.headlineCenter(avoiding: [CellRect(col: 14, row: 0, w: 4, h: 8)]))
+        #expect(center > 0.15 && center < 0.35)
+    }
+
+    @Test func evenSkyKeepsTheHeadlineCentred() {
+        let map = WallpaperMap.synthetic(columns: 18, rows: 8, mass: { _, _ in 0.5 }, light: { _, _ in 0 },
+                                         topBrightness: { _ in 0.6 })
+        #expect(map.headlineCenter(avoiding: []) == nil)
+    }
 }

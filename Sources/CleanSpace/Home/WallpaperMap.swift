@@ -58,6 +58,26 @@ struct WallpaperMap: Equatable {
         return false
     }
 
+    /// Where the headline belongs, 0…1 across the grid: over the brightest open
+    /// stretch of the strip above the grid, at least 4 columns wide and not above
+    /// a widget. Nil when that strip is evenly lit (keep it centred).
+    func headlineCenter(avoiding widgets: [CellRect]) -> Double? {
+        guard let hi = topBrightness.max(), let lo = topBrightness.min(), hi - lo >= 0.1 else { return nil }
+        let blocked = Set(widgets.flatMap { $0.col..<($0.col + $0.w) })
+        let window = 4
+        var best: (start: Int, mean: Double)?
+        for start in 0...max(0, columns - window) where !(start..<(start + window)).contains(where: blocked.contains) {
+            let mean = (start..<(start + window)).map { topBrightness[$0] }.reduce(0, +) / Double(window)
+            if best == nil || mean > best!.mean { best = (start, mean) }
+        }
+        guard let best else { return nil }
+        // Grow over neighbours that are about as bright, so the headline centres on the whole stretch.
+        var lo2 = best.start, hi2 = best.start + window - 1
+        while lo2 > 0, !blocked.contains(lo2 - 1), topBrightness[lo2 - 1] >= best.mean - 0.1 { lo2 -= 1 }
+        while hi2 < columns - 1, !blocked.contains(hi2 + 1), topBrightness[hi2 + 1] >= best.mean - 0.1 { hi2 += 1 }
+        return (Double(lo2) + Double(hi2 - lo2 + 1) / 2) / Double(columns)
+    }
+
     static func from(_ a: PhotoAnalysis, screen: CGSize, metrics: HomeGridMetrics) -> WallpaperMap {
         let crop = PhotoCrop(photoAspect: a.aspect ?? Double(screen.width / max(screen.height, 1)), screen: screen)
         let subjects = a.subjects.filter { $0.width * $0.height < 0.25 }

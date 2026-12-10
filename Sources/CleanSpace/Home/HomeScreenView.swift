@@ -12,6 +12,16 @@ struct HomeScreenView: View {
     @State private var livePages: Set<String> = []
     /// The dark beat of the "lights down" transition.
     @State private var lightsDown = 0.0
+    /// Measured width of the headline, to keep it on screen when it moves off centre.
+    @State private var headlineWidth: CGFloat = 0
+
+    /// How far the headline moves from the screen's centre to sit over the photo's
+    /// open light, keeping it at least 40 pt from both edges.
+    private func headlineShift(for style: Style, width: CGFloat) -> CGFloat {
+        guard let center = home.headlineCenter(for: style) else { return 0 }
+        let limit = max(0, width / 2 - 40 - headlineWidth / 2)
+        return min(limit, max(-limit, center - width / 2))
+    }
 
     var body: some View {
         // The style on screen: the active one, or the one the picker is previewing.
@@ -39,8 +49,10 @@ struct HomeScreenView: View {
                     ZStack(alignment: .topLeading) {
                         if style.headline != .none {
                             HeadlineView(style: style)
+                                .fixedSize()
+                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headlineWidth = $0 }
                                 .frame(width: geo.size.width)
-                                .offset(y: metrics.headlineTop)
+                                .offset(x: headlineShift(for: style, width: geo.size.width), y: metrics.headlineTop)
                                 .allowsHitTesting(false)
                                 .transition(.opacity)
                                 .id("headline-\(style.id)")

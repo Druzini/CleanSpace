@@ -451,6 +451,16 @@ final class HomeStore: ObservableObject {
         return .from(a, screen: size, metrics: HomeGridMetrics(size: size, style: style))
     }
 
+    /// The headline's centre in screen points, over the open light of the photo;
+    /// nil keeps it centred on the screen.
+    func headlineCenter(for style: Style) -> CGFloat? {
+        guard style.headline != .none, let map = wallpaperMap(for: style),
+              let fraction = map.headlineCenter(avoiding: storedLayout(for: style.id).map(\.rect)) else { return nil }
+        let metrics = HomeGridMetrics(size: screenSize ?? previewScreen, style: style)
+        let width = CGFloat(metrics.columns) * HomeGridMetrics.stride - HomeGridMetrics.gap
+        return metrics.origin.x + CGFloat(fraction) * width
+    }
+
     /// Moves the current widgets into the wallpaper's quiet areas (same widgets,
     /// same settings; sizes may shrink to fit).
     func arrangeAroundWallpaper() {
