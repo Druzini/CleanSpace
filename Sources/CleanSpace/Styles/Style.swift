@@ -294,6 +294,32 @@ final class StyleStore: ObservableObject {
 
     var active: Style { style(activeID) ?? styles[0] }
 
+    /// A style shown on the desktop without switching to it (the picker's live
+    /// preview). Nothing outside the home screen changes while previewing.
+    @Published private(set) var previewID: String?
+    /// How the home screen animates to the style now shown. Set just before it changes.
+    private(set) var transition: StyleTransition = .none
+
+    var shownID: String { previewID ?? activeID }
+    var shown: Style { previewID.flatMap(style) ?? active }
+
+    /// Shows `id` on the home screen only (nil ends the preview).
+    func preview(_ id: String?) {
+        let target = id == activeID ? nil : id
+        guard target != previewID else { return }
+        let next = target.flatMap(style) ?? active
+        transition = StyleTransition.between(shown, next)
+        previewID = target
+    }
+
+    /// Picks the animation for the coming switch to `id`. A style already shown
+    /// as a preview needs none: it's on screen.
+    func prepareTransition(to id: String, animated: Bool) {
+        guard let next = style(id) else { return }
+        transition = animated ? StyleTransition.between(shown, next) : .none
+        previewID = nil
+    }
+
     func style(_ id: String) -> Style? { styles.first { $0.id == id } }
 
     func setActive(_ id: String) {

@@ -228,17 +228,13 @@ enum FullScreenDetector {
             probe.setFrameOrigin(NSPoint(x: main.frame.minX, y: main.frame.minY))
             probe.orderFrontRegardless()
         }
+        // The probe is the only reliable signal for a full-screen Space. Asking the
+        // front app's window misleads: an app can stay frontmost in its full-screen
+        // Space while the user has swiped back to the desktop.
         if !probe.isOnActiveSpace { return true }
         guard let app = NSWorkspace.shared.frontmostApplication,
               app.processIdentifier != ProcessInfo.processInfo.processIdentifier else { return false }
-        if AXIsProcessTrusted() {
-            let element = AXUIElementCreateApplication(app.processIdentifier)
-            var focused: CFTypeRef?
-            guard AXUIElementCopyAttributeValue(element, kAXFocusedWindowAttribute as CFString, &focused) == .success,
-                  let focused, CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
-            return (WindowManager.attribute(focused as! AXUIElement, "AXFullScreen") as? Bool) == true
-        }
-        // Without Accessibility: a normal-layer window covering the whole display.
+        // Otherwise: a normal-layer window on this Space covering the whole display.
         // (Only trusted when the menu bar isn't auto-hidden; otherwise a filled window looks the same.)
         guard SystemPrefs.menuBarHiddenValue() != true,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]

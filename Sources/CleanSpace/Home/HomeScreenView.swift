@@ -10,16 +10,25 @@ struct HomeScreenView: View {
     /// Styles whose page of widgets is built. Pages stay alive when hidden, so a
     /// style switch only reveals a page instead of building every widget again.
     @State private var livePages: Set<String> = []
+    /// The dark beat of the "lights down" transition.
+    @State private var lightsDown = 0.0
 
     var body: some View {
-        let style = styles.active
+        // The style on screen: the active one, or the one the picker is previewing.
+        let style = styles.shown
+        let transition = styles.transition
+        let shownIndex = styles.styles.firstIndex { $0.id == style.id } ?? 0
+        let wallpaperKey = "\(style.id)|\(style.wallpaper.rawValue)|\(style.customWallpaperPath ?? "")|\(style.gradient?.hashValue ?? 0)|\(style.dim)"
         GeometryReader { geo in
             let metrics = HomeGridMetrics(size: geo.size, style: style)
             ZStack(alignment: .topLeading) {
-                WallpaperView(style: style)
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .id("\(style.id)|\(style.wallpaper.rawValue)|\(style.customWallpaperPath ?? "")|\(style.gradient?.hashValue ?? 0)|\(style.dim)")
-                    .transition(.opacity)
+                ZStack {
+                    WallpaperView(style: style)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .id(wallpaperKey)
+                        .transition(transition.wallpaperTransition)
+                }
+                .animation(transition.wallpaperAnimation, value: wallpaperKey)
                     .contentShape(Rectangle())
                     .onTapGesture { if home.isEditing { home.showingGallery = false } }
                     .contextMenu { desktopMenu }
@@ -27,29 +36,38 @@ struct HomeScreenView: View {
                     .task(id: "\(Int(geo.size.width))x\(Int(geo.size.height))") { BakedWallpapers.shared.prepareAll(for: geo.size) }
 
                 if isPrimaryDisplay {
-                    if style.headline != .none {
-                        HeadlineView(style: style)
-                            .frame(width: geo.size.width)
-                            .offset(y: metrics.headlineTop)
-                            .allowsHitTesting(false)
-                            .transition(.opacity)
-                            .id("headline-\(style.id)")
+                    ZStack(alignment: .topLeading) {
+                        if style.headline != .none {
+                            HeadlineView(style: style)
+                                .frame(width: geo.size.width)
+                                .offset(y: metrics.headlineTop)
+                                .allowsHitTesting(false)
+                                .transition(.opacity)
+                                .id("headline-\(style.id)")
+                        }
                     }
+                    .animation(transition.wallpaperAnimation, value: style.id)
 
                     if home.isEditing { GridDots(metrics: metrics) }
 
-                    ForEach(styles.styles.filter { livePages.contains($0.id) || $0.id == style.id }) { page in
+                    ForEach(Array(styles.styles.enumerated()).filter { livePages.contains($0.element.id) || $0.element.id == style.id },
+                            id: \.element.id) { index, page in
                         let active = page.id == style.id
+                        // Only the real active style's page holds the live, editable widgets.
+                        let isCurrent = page.id == styles.activeID
                         let pageMetrics = active ? metrics : HomeGridMetrics(size: geo.size, style: page)
-                        StylePage(style: page, widgets: active ? home.widgets : home.storedLayout(for: page.id),
-                                  metrics: pageMetrics, isEditing: active && home.isEditing, home: home)
+                        StylePage(style: page, widgets: isCurrent ? home.widgets : home.storedLayout(for: page.id),
+                                  metrics: pageMetrics, isEditing: isCurrent && active && home.isEditing, home: home)
                             .equatable()
                             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
                         .opacity(active ? 1 : 0)
+                        .scaleEffect(active ? 1 : StyleTransition.hiddenScale(of: page))
+                        .offset(x: active ? 0 : StyleTransition.hiddenOffset(of: page, side: index < shownIndex ? -1 : 1,
+                                                                             width: geo.size.width))
                         .allowsHitTesting(active)
                         .accessibilityHidden(!active)
-                        // Only the fade animates: an animated data change would rebuild every widget.
-                        .animation(.easeInOut(duration: 0.3), value: active)
+                        // Only the page's fade and move animate: an animated data change would rebuild every widget.
+                        .animation(transition.pageAnimation(arriving: active), value: active)
                     }
 
                     if home.isEditing {
@@ -61,6 +79,16 @@ struct HomeScreenView: View {
                         WidgetGallery()
                             .frame(width: geo.size.width, height: geo.size.height)
                     }
+                }
+            }
+            .overlay {
+                Color.black.opacity(lightsDown).allowsHitTesting(false)
+            }
+            .onChange(of: style.id) {
+                guard styles.transition == .throughBlack else { return }
+                withAnimation(.easeIn(duration: 0.16)) { lightsDown = 0.92 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    withAnimation(.easeOut(duration: 0.42)) { lightsDown = 0 }
                 }
             }
             .onAppear { home.updateScreen(geo.size) }

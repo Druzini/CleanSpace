@@ -85,3 +85,38 @@ struct ColorHexTests {
         #expect(Color(hex: "nope") == nil)
     }
 }
+
+@MainActor
+struct StyleTransitionTests {
+    private func preset(_ id: String) -> Style { StylePresets.all.first { $0.id == id }! }
+
+    @Test func eachPairGetsItsOwnKindOfMove() {
+        #expect(StyleTransition.between(preset("work"), preset("media")) == .throughBlack)
+        #expect(StyleTransition.between(preset("work"), preset("focus")) == .zoomIn)
+        #expect(StyleTransition.between(preset("focus"), preset("gaming")) == .zoomOut)
+        #expect(StyleTransition.between(preset("work"), preset("gaming")) == .slide)
+        #expect(StyleTransition.between(preset("work"), preset("work")) == .none)
+        #expect(StyleTransition.between(nil, preset("work")) == .none)
+    }
+
+    @Test func previewShowsAStyleWithoutSwitching() {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let store = StyleStore(fileURL: file)
+        store.setActive("work")
+        store.preview("media")
+        #expect(store.activeID == "work")
+        #expect(store.shownID == "media")
+        #expect(store.transition == .throughBlack)
+
+        // Choosing the previewed style lands without a second animation.
+        store.prepareTransition(to: "media", animated: true)
+        #expect(store.transition == .none)
+        store.setActive("media")
+        #expect(store.shownID == "media")
+
+        // Previewing the active style is the same as no preview.
+        store.preview("media")
+        #expect(store.shownID == "media" && store.transition == .none)
+    }
+}

@@ -68,13 +68,39 @@ final class AppState: ObservableObject {
     /// Switches the whole environment. Everything visual is drawn by CleanSpace,
     /// so this is one animated SwiftUI update plus a couple of cheap system calls.
     func applyStyle(_ id: String, animated: Bool = true) {
+        pendingSwitch += 1
+        // Animated: the home screen moves first, the way the picker's preview does,
+        // and the heavier part (Dock, menu bar, live widgets) lands once it has
+        // settled. Doing both in one frame drops the animation's first frames,
+        // worst when a menu is still closing.
+        if animated, styles.shownID != id {
+            let token = pendingSwitch
+            DispatchQueue.main.async { [self] in
+                guard token == pendingSwitch else { return }
+                StyleTiming.begin(id)
+                styles.preview(id)
+                DispatchQueue.main.asyncAfter(deadline: .now() + styles.transition.duration + 0.05) { [self] in
+                    guard token == pendingSwitch else { return }
+                    commitStyle(id, animated: true)
+                }
+            }
+            return
+        }
         StyleTiming.begin(id)
+        commitStyle(id, animated: animated)
+    }
+
+    /// Bumped by every switch request, so a staged switch overtaken by a newer one is dropped.
+    private var pendingSwitch = 0
+
+    private func commitStyle(_ id: String, animated: Bool) {
         var t = CACurrentMediaTime()
         func lap(_ name: String) {
             let now = CACurrentMediaTime()
             StyleTiming.part(name, (now - t) * 1000)
             t = now
         }
+        styles.prepareTransition(to: id, animated: animated)
         styles.setActive(id)
         lap("setActive")
         // The home screen fades between its pages by itself; wrapping its data
