@@ -13,6 +13,8 @@ struct WallpaperView: View {
                 GeometryReader { geo in
                     PhotoWallpaper(path: path, size: geo.size, waitForDecode: !cached)
                 }
+            } else if let gradient = style.gradient {
+                GradientWallpaperView(gradient: gradient, allowMotion: cached)
             } else if cached {
                 GeometryReader { geo in
                     BakedWallpaper(kind: style.wallpaper, size: geo.size)

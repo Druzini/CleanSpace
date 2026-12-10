@@ -19,6 +19,8 @@ struct LookTokens {
         accent = style.accent
         if let path = style.customWallpaperPath {
             wallpaperIsLight = (WallpaperCache.luminance(path) ?? 0) * (1 - style.dim) > 0.6
+        } else if let gradient = style.gradient {
+            wallpaperIsLight = gradient.averageLuminance * (1 - style.dim) > 0.6
         } else {
             wallpaperIsLight = style.wallpaper.isLight && style.dim < 0.3
         }

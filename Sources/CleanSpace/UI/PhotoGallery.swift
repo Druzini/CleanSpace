@@ -8,6 +8,8 @@ struct PhotoGallery: View {
     @Binding var selectedPath: String?
     @ObservedObject var library: PhotoLibrary = .shared
     var columns = 4
+    /// Makes a gradient from the photo's colors (shown when the photo is analysed).
+    var useColors: ((PhotoAnalysis) -> Void)? = nil
     @State private var importing = false
     @State private var lastImport: PhotoLibrary.ImportResult?
 
@@ -60,6 +62,10 @@ struct PhotoGallery: View {
         .buttonStyle(.plain)
         .help(photo.credit ?? "")
         .contextMenu {
+            if let useColors, let analysis = library.analysis(of: photo) {
+                Button("Use Its Colors as a Gradient") { useColors(analysis) }
+                Divider()
+            }
             if let url = photo.unsplashURL {
                 Button("View on Unsplash") { NSWorkspace.shared.open(url) }
             }

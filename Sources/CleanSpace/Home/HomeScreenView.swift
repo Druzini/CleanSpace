@@ -18,7 +18,7 @@ struct HomeScreenView: View {
             ZStack(alignment: .topLeading) {
                 WallpaperView(style: style)
                     .frame(width: geo.size.width, height: geo.size.height)
-                    .id("\(style.id)|\(style.wallpaper.rawValue)|\(style.customWallpaperPath ?? "")|\(style.dim)")
+                    .id("\(style.id)|\(style.wallpaper.rawValue)|\(style.customWallpaperPath ?? "")|\(style.gradient?.hashValue ?? 0)|\(style.dim)")
                     .transition(.opacity)
                     .contentShape(Rectangle())
                     .onTapGesture { if home.isEditing { home.showingGallery = false } }

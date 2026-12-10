@@ -109,7 +109,31 @@ private struct StyleEditor: View {
                 Picker("Scene", selection: $style.wallpaper) {
                     ForEach(BuiltInWallpaper.allCases) { Text($0.title).tag($0) }
                 }
-                .disabled(style.customWallpaperPath != nil)
+                .disabled(style.customWallpaperPath != nil || style.gradient != nil)
+                HStack {
+                    Menu(style.gradient == nil ? "Gradient" : "Gradient: On") {
+                        ForEach(GradientWallpaper.presets, id: \.name) { preset in
+                            Button(preset.name) { useGradient(preset.gradient) }
+                        }
+                        if let path = style.customWallpaperPath, let analysis = PhotoLibrary.shared.analysis(atPath: path) {
+                            Divider()
+                            Button("From This Photo's Colors") { useGradient(.from(analysis)) }
+                        }
+                        if style.gradient != nil {
+                            Divider()
+                            Button("No Gradient") { style.gradient = nil }
+                        }
+                    }
+                    .fixedSize()
+                    if style.gradient != nil {
+                        Button("Shuffle") { style.gradient?.seed = Int.random(in: 1...9999) }
+                        Spacer()
+                        Toggle("Slow motion", isOn: Binding(get: { style.gradient?.animated ?? false },
+                                                            set: { style.gradient?.animated = $0 }))
+                    } else {
+                        Spacer()
+                    }
+                }
                 HStack {
                     if let path = style.customWallpaperPath {
                         Text(PhotoLibrary.shared.photo(atPath: path)?.credit ?? URL(fileURLWithPath: path).lastPathComponent)
@@ -121,7 +145,9 @@ private struct StyleEditor: View {
                     }
                     Button("Choose Image…") { chooseImage() }
                 }
-                PhotoGallery(selectedPath: $style.customWallpaperPath)
+                PhotoGallery(selectedPath: Binding(get: { style.customWallpaperPath },
+                                                   set: { style.customWallpaperPath = $0; if $0 != nil { style.gradient = nil } }),
+                             useColors: { useGradient(.from($0)) })
                 LabeledContent("Dim") { Slider(value: $style.dim, in: 0...0.6) }
             }
 
@@ -181,6 +207,12 @@ private struct StyleEditor: View {
             }
         }
         .formStyle(.grouped)
+    }
+
+    /// A gradient replaces the photo (the photo stays in the library).
+    private func useGradient(_ gradient: GradientWallpaper) {
+        style.customWallpaperPath = nil
+        style.gradient = gradient
     }
 
     private func chooseImage() {

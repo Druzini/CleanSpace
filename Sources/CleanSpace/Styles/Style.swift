@@ -81,6 +81,8 @@ struct Style: Codable, Identifiable, Hashable {
     var tagline: String
     var wallpaper: BuiltInWallpaper
     var customWallpaperPath: String?
+    /// A gradient made from colors. Used when there's no photo; wins over the built-in scene.
+    var gradient: GradientWallpaper? = nil
     var dim: Double
     var look: WidgetLook
     var accentHex: String
