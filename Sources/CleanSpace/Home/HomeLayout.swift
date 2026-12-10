@@ -371,6 +371,8 @@ final class HomeStore: ObservableObject {
     private(set) var autoComposed: Set<String> = []
     /// Styles waiting for their photo's analysis before they can be composed.
     private var pendingCompose: Set<String> = []
+    /// The shape the composer chose last, per style (nil: it fell back to SmartLayout). For review sheets.
+    private(set) var lastComposition: [String: Composition?] = [:]
     /// The photo map for a style; tests replace it. Nil uses `wallpaperMap(for:)`.
     var mapProvider: ((Style) -> WallpaperMap?)?
     private let fileURL: URL
@@ -484,7 +486,9 @@ final class HomeStore: ObservableObject {
         let plan = StylePresets.plan(for: activeStyleID) ?? SmartLayout.plan(from: widgets)
         let busy = busyMap(for: style)
         if let map = photoMap(for: style) {
-            widgets = Composer.compose(plan, map: map, busy: busy)?.widgets ?? SmartLayout.arrange(plan, busy: busy)
+            let composition = Composer.compose(plan, map: map, busy: busy)
+            lastComposition[activeStyleID] = composition
+            widgets = composition?.widgets ?? Composer.fallback(plan, map: map, busy: busy)
             autoComposed.insert(activeStyleID)
             scheduleSave()
         } else {
@@ -509,7 +513,9 @@ final class HomeStore: ObservableObject {
         let current = styleID == activeStyleID ? widgets : layout(for: styleID)
         let plan = SmartLayout.plan(from: current)
         let busy = busyMap(for: style)
-        let result = Composer.compose(plan, map: map, busy: busy)?.widgets ?? SmartLayout.arrange(plan, busy: busy)
+        let composition = Composer.compose(plan, map: map, busy: busy)
+        lastComposition[styleID] = composition
+        let result = composition?.widgets ?? Composer.fallback(plan, map: map, busy: busy)
         pendingCompose.remove(styleID)
         autoComposed.insert(styleID)
         if styleID == activeStyleID { widgets = result } else { layouts[styleID] = result }

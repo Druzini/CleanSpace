@@ -30,6 +30,8 @@ enum Composer {
     static var minimumMass = 0.2
     /// Score lost for each essential widget that didn't fit in the shape.
     static let leftoverPenalty = 0.15
+    /// Wings win over a one-sided shape when both sides have real ground.
+    static let wingsBonus = 0.2
     /// Scores this close count as a tie, settled by `CompositionShape` order.
     static let tie = 0.02
 
@@ -76,7 +78,7 @@ enum Composer {
         let width = heroWidths.max() ?? 4
         var best: Candidate?
         func consider(_ placed: [(Int, CellRect)], mirrored: Bool) {
-            guard let score = score(placed, plan: plan, map: map) else { return }
+            guard let score = score(placed, shape: shape, plan: plan, map: map) else { return }
             if best == nil || score > best!.score + 1e-9 {
                 best = Candidate(shape: shape, mirrored: mirrored, placed: placed, score: score)
             }
@@ -198,27 +200,43 @@ enum Composer {
 
     // MARK: - Scoring
 
-    /// Mean mass under the shape, less its imbalance against the photo, less a
-    /// penalty for each essential widget left out. Nil when a widget touches the
+    /// Mean mass under the shape, less a penalty when a one-sided shape sits on
+    /// the photo's lighter side, less a penalty for each essential widget left
+    /// out. Wings frame the photo, so instead of a side they need ground under
+    /// both stacks: the weaker wing counts for half. Nil when a widget touches the
     /// subject or strong light.
-    private static func score(_ placed: [(Int, CellRect)], plan: [PlannedWidget], map: WallpaperMap) -> Double? {
+    private static func score(_ placed: [(Int, CellRect)], shape: CompositionShape, plan: [PlannedWidget],
+                              map: WallpaperMap) -> Double? {
         guard !placed.isEmpty else { return nil }
+        let middle = Double(map.columns) / 2
         var massSum = 0.0, cells = 0.0, centroid = 0.0
+        var sides = [(mass: 0.0, cells: 0.0), (mass: 0.0, cells: 0.0)]
         for (_, r) in placed {
             if map.touchesSubject(r) || map.maxLight(r) > lightLimit { return nil }
-            let n = Double(r.w * r.h)
-            massSum += map.mass(r) * n
+            let n = Double(r.w * r.h), m = map.mass(r) * n
+            let x = Double(r.col) + Double(r.w) / 2
+            massSum += m
             cells += n
-            centroid += (Double(r.col) + Double(r.w) / 2) * n
+            centroid += x * n
+            let side = x < middle ? 0 : 1
+            sides[side].mass += m
+            sides[side].cells += n
         }
-        let mean = massSum / cells
+        var mean = massSum / cells
         guard mean >= minimumMass else { return nil }
-        let cols = map.columns
-        let photoSide = photoSide(map)
-        let shapeSide = (centroid / cells / Double(cols) - 0.5) * 2
+        if shape == .wings {
+            let means = sides.map { $0.cells > 0 ? $0.mass / $0.cells : 0 }
+            let weaker = means.min() ?? 0, stronger = means.max() ?? 0
+            // The look the user picked first: when both sides have real ground, frame the light.
+            mean = weaker >= max(minimumMass, stronger / 2) ? mean + wingsBonus : (mean + weaker) / 2
+        } else {
+            let shapeSide = (centroid / cells / Double(map.columns) - 0.5) * 2
+            // Only a shape clearly off centre can be on the wrong side.
+            if abs(shapeSide) > 0.2 { mean -= 0.5 * max(0, -(shapeSide > 0 ? 1 : -1) * photoSide(map)) }
+        }
         let placedIDs = Set(placed.map(\.0))
         let leftOut = plan.indices.filter { !placedIDs.contains($0) && plan[$0].importance != .optional }.count
-        return mean - 0.5 * abs(shapeSide - photoSide) - Double(leftOut) * leftoverPenalty
+        return mean - Double(leftOut) * leftoverPenalty
     }
 
     /// Which side the photo's mass leans to, −1 (left) … +1 (right).
@@ -227,6 +245,11 @@ enum Composer {
         let left = map.mass(CellRect(col: 0, row: 0, w: half, h: map.rows))
         let right = map.mass(CellRect(col: map.columns - half, row: 0, w: half, h: map.rows))
         return (right - left) / max(right + left, 0.001)
+    }
+
+    /// When no shape fits: the old engine, steered off the light and the subject.
+    static func fallback(_ plan: [PlannedWidget], map: WallpaperMap, busy: BusyMap) -> [WidgetInstance] {
+        SmartLayout.arrange(plan, busy: leftoverCost(map: map, busy: busy))
     }
 
     /// Where leftover widgets may go: calm, on mass, away from light and the subject.

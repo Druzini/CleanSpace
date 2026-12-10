@@ -627,7 +627,7 @@ enum SnapshotTool {
         }
 
         // Layout engine review: each style's widget plan arranged around every photo,
-        // busy parts of the photo tinted red, the subject outlined.
+        // the composer's mass (blue) and light (yellow) under it, the chosen shape in the label.
         if options.layoutSheet {
             let size = options.sizes[0]
             for styleID in options.styles ?? ["minimal", "work"] {
@@ -640,17 +640,24 @@ enum SnapshotTool {
                     state.home.arrangeStylePlan()
                     let style = state.styles.active
                     _ = DecodedPhotos.shared.decodeNow(photoPath, maxPixel: Int(max(size.width, size.height) * DecodedPhotos.shared.scale))
-                    let busy = state.home.busyMap(for: style)
                     let metrics = HomeGridMetrics(size: size, style: style)
+                    let map = state.home.wallpaperMap(for: style)
                     let scene = ZStack(alignment: .topLeading) {
                         SnapshotScene(style: style, size: size)
-                        BusyOverlay(busy: busy, metrics: metrics).allowsHitTesting(false)
+                        if let map { MassLightOverlay(map: map, metrics: metrics).allowsHitTesting(false) }
                     }.injecting(state)
                     guard let rep = render(scene, size: size, wait: 0.8) else { continue }
-                    let covered = state.home.widgets.filter { busy.cost(of: $0.rect).max >= BusyMap.subject }
-                    let kinds = state.home.widgets.map { "\($0.kind.rawValue)" }.joined(separator: " ")
-                    shots.append(("\(photo.photographer ?? "")  ·  \(state.home.widgets.count) widgets\(covered.isEmpty ? "" : "  ⚠️ covers subject")", rep))
-                    print("   \(styleID)  \(photo.photographer ?? "")  \(kinds)\(covered.isEmpty ? "" : "  ⚠️ covers subject: " + covered.map(\.kind.rawValue).joined(separator: ","))")
+                    let widgets = state.home.widgets
+                    let onLight = map.map { m in widgets.filter { m.maxLight($0.rect) > Composer.lightLimit } } ?? []
+                    let onSubject = map.map { m in widgets.filter { m.touchesSubject($0.rect) } } ?? []
+                    let shape: String = {
+                        guard let entry = state.home.lastComposition[styleID] else { return "no map" }
+                        guard let c = entry else { return "fallback" }
+                        return c.shape.rawValue + (c.mirrored ? " (mirrored)" : "")
+                    }()
+                    let warn = (onLight.isEmpty ? "" : "  ⚠️ light") + (onSubject.isEmpty ? "" : "  ⚠️ subject")
+                    shots.append(("\(photo.photographer ?? "")  ·  \(shape)  ·  \(widgets.count) widgets\(warn)", rep))
+                    print("   \(styleID)  \(photo.photographer ?? "")  \(shape)  \(widgets.count)\(warn)")
                 }
                 if let sheet = contactSheet(shots) {
                     write(sheet, to: options.out.appendingPathComponent("layout-\(styleID).png"))
@@ -828,6 +835,27 @@ private struct BusyOverlay: View {
                         .frame(width: f.width, height: f.height)
                         .offset(x: f.minX, y: f.minY)
                 }
+            }
+        }
+    }
+}
+
+/// The composer's view of the photo: light cells tinted yellow, mass cells blue,
+/// subject cells outlined.
+private struct MassLightOverlay: View {
+    let map: WallpaperMap
+    let metrics: HomeGridMetrics
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<(map.columns * map.rows), id: \.self) { i in
+                let f = metrics.frame(CellRect(col: i % map.columns, row: i / map.columns, w: 1, h: 1))
+                let light = map.light[i], mass = map.mass[i]
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(light > 0.3 ? Color.yellow.opacity(light * 0.35) : Color.blue.opacity(mass * 0.3))
+                    .overlay { if map.subject[i] { RoundedRectangle(cornerRadius: 6).strokeBorder(.red, lineWidth: 2) } }
+                    .frame(width: f.width, height: f.height)
+                    .offset(x: f.minX, y: f.minY)
             }
         }
     }

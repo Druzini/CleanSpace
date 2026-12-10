@@ -144,13 +144,17 @@ enum PhotoAnalyzer {
         return sums.indices.map { counts[$0] > 0 ? sums[$0] / counts[$0] : 0 }
     }
 
-    /// Mass: darker than the photo's median and held up by dark neighbours, never
+    /// Mass: darker than the photo's lighter part and held up by dark neighbours, never
     /// part of a subject. Light: much brighter than the median, plus a cell of glow
     /// around a bright subject (a moon).
     static func massAndLight(_ b: [Double], subjects: [CGRect]) -> (mass: [Double], light: [Double]) {
         let cols = PhotoAnalysis.columns, rows = PhotoAnalysis.rows
-        let median = b.sorted()[b.count / 2]
-        let raw = b.map { max(0, min(1, (median - $0) / max(median, 0.05) * massGain)) }
+        let sorted = b.sorted()
+        let median = sorted[b.count / 2]
+        // Mass is measured against the photo's lighter part (70th percentile), so a
+        // photo that is half forest still sees the forest as ground.
+        let reference = sorted[b.count * 7 / 10]
+        let raw = b.map { max(0, min(1, (reference - $0) / max(reference, 0.05) * massGain)) }
         var light = b.map { max(0, min(1, ($0 - median) / max(1 - median, 0.05) * lightGain)) }
         func cells(in r: CGRect, grow: Int) -> [Int] {
             let c0 = max(0, Int(r.minX * Double(cols)) - grow), c1 = min(cols - 1, Int(r.maxX * Double(cols) - 0.001) + grow)

@@ -145,4 +145,22 @@ struct CompositionTests {
                                          topBrightness: { _ in 0.6 })
         #expect(map.headlineCenter(avoiding: []) == nil)
     }
+
+    @Test func fallbackStaysOffTheLight() {
+        // No mass anywhere (so no shape), a bright band down the middle.
+        let map = WallpaperMap.synthetic(columns: 18, rows: 8, mass: { _, _ in 0 },
+                                         light: { c, _ in (5...12).contains(c) ? 0.9 : 0.1 })
+        #expect(Composer.compose(Self.workPlan, map: map, busy: Self.empty(18, 8)) == nil)
+        let placed = Composer.fallback(Self.workPlan, map: map, busy: Self.empty(18, 8))
+        #expect(!placed.isEmpty)
+        #expect(placed.allSatisfy { map.maxLight($0.rect) <= Composer.lightLimit })
+    }
+
+    @Test func forestWithOneDarkerSideStillGetsWings() throws {
+        // Left trees darker than the right ones: wings still frame the light.
+        let map = WallpaperMap.synthetic(columns: 18, rows: 10, mass: { c, _ in c < 4 ? 0.6 : (c >= 14 ? 0.35 : 0.05) },
+                                         light: { c, _ in (7...11).contains(c) ? 0.9 : 0.1 })
+        let result = try #require(Composer.compose(Self.workPlan, map: map, busy: Self.empty(18, 10)))
+        #expect(result.shape == .wings)
+    }
 }
