@@ -86,9 +86,10 @@ struct BusyMap: Equatable {
 enum SmartLayout {
     /// Places `plan` on the grid, most important first, in the calmest spots,
     /// keeping widgets near the screen's edges and near each other.
-    static func arrange(_ plan: [PlannedWidget], busy: BusyMap) -> [WidgetInstance] {
+    /// `placed` are widgets already on the grid (a composition); the plan is laid out around them.
+    static func arrange(_ plan: [PlannedWidget], busy: BusyMap, around placed: [WidgetInstance] = []) -> [WidgetInstance] {
         let columns = busy.columns, rows = busy.rows
-        var placed: [WidgetInstance] = []
+        var placed = placed
         // Stable order: importance, then the plan's own order.
         let ordered = plan.enumerated().sorted { ($0.element.importance, $0.offset) < ($1.element.importance, $1.offset) }
 

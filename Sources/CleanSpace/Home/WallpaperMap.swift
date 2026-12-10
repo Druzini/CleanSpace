@@ -40,19 +40,23 @@ struct WallpaperMap: Equatable {
     /// Brightness of the strip above the grid, per grid column (for the headline).
     var topBrightness: [Double]
 
-    private func cells(_ r: CellRect) -> [Int] {
-        (r.row..<(r.row + r.h)).flatMap { row in (r.col..<(r.col + r.w)).map { row * columns + $0 } }
-    }
-
     /// Mean mass under the rect.
     func mass(_ r: CellRect) -> Double {
-        let c = cells(r)
-        return c.isEmpty ? 0 : c.map { mass[$0] }.reduce(0, +) / Double(c.count)
+        var sum = 0.0
+        for row in r.row..<(r.row + r.h) { for col in r.col..<(r.col + r.w) { sum += mass[row * columns + col] } }
+        return r.w * r.h > 0 ? sum / Double(r.w * r.h) : 0
     }
 
-    func maxLight(_ r: CellRect) -> Double { cells(r).map { light[$0] }.max() ?? 0 }
+    func maxLight(_ r: CellRect) -> Double {
+        var peak = 0.0
+        for row in r.row..<(r.row + r.h) { for col in r.col..<(r.col + r.w) { peak = max(peak, light[row * columns + col]) } }
+        return peak
+    }
 
-    func touchesSubject(_ r: CellRect) -> Bool { cells(r).contains { subject[$0] } }
+    func touchesSubject(_ r: CellRect) -> Bool {
+        for row in r.row..<(r.row + r.h) { for col in r.col..<(r.col + r.w) where subject[row * columns + col] { return true } }
+        return false
+    }
 
     static func from(_ a: PhotoAnalysis, screen: CGSize, metrics: HomeGridMetrics) -> WallpaperMap {
         let crop = PhotoCrop(photoAspect: a.aspect ?? Double(screen.width / max(screen.height, 1)), screen: screen)
