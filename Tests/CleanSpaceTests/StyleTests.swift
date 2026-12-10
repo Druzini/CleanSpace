@@ -119,6 +119,49 @@ struct StyleStoreTests {
         #expect(home.autoComposed.contains("work"))
     }
 
+    @Test func composeNeverDropsAWidgetOnAFullGrid() {
+        let file = tempURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let home = photoHome(file)
+        // Fill the grid with small notes until nothing more fits.
+        while home.add(.notes) {}
+        let before = Set(home.widgets.map(\.id))
+        home.mapProvider = forest(home)
+        home.compose(styleID: "work")
+        #expect(Set(home.widgets.map(\.id)) == before)
+        #expect(home.widgets.allSatisfy { HomeGrid.isFree($0.rect, among: home.widgets, ignoring: $0.id) })
+    }
+
+    @Test func manualEditWhileWaitingForTheAnalysisIsKept() throws {
+        let file = tempURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let home = photoHome(file)
+        home.mapProvider = { _ in nil }
+        #expect(!home.compose(styleID: "work"))          // waiting for the analysis
+        home.remove(try #require(home.widgets.first).id) // the user edits meanwhile
+        let edited = home.widgets
+        home.mapProvider = forest(home)
+        home.analysisArrived()
+        #expect(home.widgets == edited)
+        #expect(!home.autoComposed.contains("work"))
+    }
+
+    @Test func photoChangesReportOnlyStylesWhosePhotoChanged() {
+        var a = StylePresets.all[0], b = StylePresets.all[1]
+        a.customWallpaperPath = "/p/one.jpg"
+        var changes = PhotoChanges([a, b])
+        #expect(changes.changed(in: [a, b]).isEmpty)
+        b.customWallpaperPath = "/p/two.jpg"
+        #expect(changes.changed(in: [a, b]) == [b.id])
+        // A duplicated style arrives with a photo: that's not a photo change.
+        var copy = a
+        copy.id = "copy-of-a"
+        #expect(changes.changed(in: [a, b, copy]).isEmpty)
+        // Back to a gradient: no photo to compose for.
+        b.customWallpaperPath = nil
+        #expect(changes.changed(in: [a, b, copy]).isEmpty)
+    }
+
     @Test func gradientWallpaperLeavesTheLayoutAlone() {
         let file = tempURL()
         defer { try? FileManager.default.removeItem(at: file) }

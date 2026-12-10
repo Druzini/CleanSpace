@@ -513,14 +513,26 @@ final class HomeStore: ObservableObject {
         let current = styleID == activeStyleID ? widgets : layout(for: styleID)
         let plan = SmartLayout.plan(from: current)
         let busy = busyMap(for: style)
-        let composition = Composer.compose(plan, map: map, busy: busy)
-        lastComposition[styleID] = composition
-        let result = composition?.widgets ?? Composer.fallback(plan, map: map, busy: busy)
+        // A user's widget is never deleted: a layout that can't hold all of them
+        // falls back, and if that can't either, the current layout stays.
+        let everyone = Set(current.map(\.id))
+        let holdsEveryone = { (layout: [WidgetInstance]) in Set(layout.map(\.id)) == everyone }
+        var composition = Composer.compose(plan, map: map, busy: busy)
+        if let c = composition, !holdsEveryone(c.widgets) { composition = nil }
+        let fallback = composition == nil ? Composer.fallback(plan, map: map, busy: busy) : []
         pendingCompose.remove(styleID)
+        guard let result = composition?.widgets ?? (holdsEveryone(fallback) ? fallback : nil) else { return false }
+        lastComposition[styleID] = composition
         autoComposed.insert(styleID)
         if styleID == activeStyleID { widgets = result } else { layouts[styleID] = result }
         scheduleSave()
         return true
+    }
+
+    /// The user changed the layout by hand: keep it until the next photo or Arrange.
+    private func markManual() {
+        autoComposed.remove(activeStyleID)
+        pendingCompose.remove(activeStyleID)
     }
 
     /// A photo's analysis finished: compose the styles that were waiting for it.
@@ -633,7 +645,7 @@ final class HomeStore: ObservableObject {
                 var w = WidgetInstance(kind: kind, col: slot.col, row: slot.row, size: size)
                 w.reanchor(columns: columns, rows: rows)
                 widgets.append(w)
-                autoComposed.remove(activeStyleID)
+                markManual()
                 return true
             }
         }
@@ -642,7 +654,7 @@ final class HomeStore: ObservableObject {
 
     func remove(_ id: UUID) {
         widgets.removeAll { $0.id == id }
-        autoComposed.remove(activeStyleID)
+        markManual()
     }
 
     /// Moves a widget if the target cells are on screen and free.
@@ -658,7 +670,7 @@ final class HomeStore: ObservableObject {
         widgets[i].col = col
         widgets[i].row = row
         widgets[i].reanchor(columns: columns, rows: rows)
-        autoComposed.remove(activeStyleID)
+        markManual()
         return true
     }
 
@@ -671,7 +683,7 @@ final class HomeStore: ObservableObject {
            HomeGrid.isFree(inPlace, among: widgets, ignoring: id) {
             widgets[i].size = size
             widgets[i].reanchor(columns: columns, rows: rows)
-            autoComposed.remove(activeStyleID)
+            markManual()
             return true
         }
         let others = widgets.filter { $0.id != id }
@@ -679,7 +691,7 @@ final class HomeStore: ObservableObject {
         widgets[i].size = size
         (widgets[i].col, widgets[i].row) = slot
         widgets[i].reanchor(columns: columns, rows: rows)
-        autoComposed.remove(activeStyleID)
+        markManual()
         return true
     }
 

@@ -103,7 +103,7 @@ struct HomeScreenView: View {
                     withAnimation(.easeOut(duration: 0.42)) { lightsDown = 0 }
                 }
             }
-            .onAppear { home.updateScreen(geo.size) }
+            .onAppear { if isPrimaryDisplay { home.updateScreen(geo.size) } }
             // Build the other styles' pages once things have settled after launch.
             .task(id: isPrimaryDisplay) {
                 guard isPrimaryDisplay else { return }
@@ -113,10 +113,10 @@ struct HomeScreenView: View {
                 livePages = Set(ids)
             }
             .onChange(of: styles.activeID) { _, id in livePages.insert(id) }
-            .onChange(of: geo.size) { _, size in home.updateScreen(size) }
+            .onChange(of: geo.size) { _, size in if isPrimaryDisplay { home.updateScreen(size) } }
             // Editing the style (headline, menu bar, Dock shape) changes the grid zone.
             .onChange(of: [metrics.columns, metrics.rows]) { _, grid in
-                if HomeGridMetrics.isUsable(geo.size) { home.updateGrid(columns: grid[0], rows: grid[1]) }
+                if isPrimaryDisplay, HomeGridMetrics.isUsable(geo.size) { home.updateGrid(columns: grid[0], rows: grid[1]) }
             }
         }
         .ignoresSafeArea()

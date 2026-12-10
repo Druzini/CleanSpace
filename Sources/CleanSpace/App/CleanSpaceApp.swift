@@ -213,12 +213,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] _ in self?.state.applySystemSide() }
 
         // A new photo for a style: lay its widgets out around the photo.
-        var lastPhotos = Dictionary(uniqueKeysWithValues: state.styles.styles.map { ($0.id, $0.customWallpaperPath) })
+        var photoChanges = PhotoChanges(state.styles.styles)
         wallpaperEdits = state.styles.$styles.dropFirst().receive(on: RunLoop.main).sink { [weak self] styles in
-            for style in styles where style.customWallpaperPath != lastPhotos[style.id] ?? nil {
-                lastPhotos[style.id] = style.customWallpaperPath
-                if style.customWallpaperPath != nil { self?.state.home.compose(styleID: style.id) }
-            }
+            for id in photoChanges.changed(in: styles) { self?.state.home.compose(styleID: id) }
         }
         analysisObserver = NotificationCenter.default.addObserver(forName: PhotoAnalysisIndex.didChange, object: nil,
                                                                   queue: .main) { [weak self] _ in

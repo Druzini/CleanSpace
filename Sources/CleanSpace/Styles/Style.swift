@@ -377,3 +377,25 @@ extension Color {
                       Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
     }
 }
+
+/// Remembers each style's photo and reports the styles whose photo just changed
+/// to a new one, so their home screens can be composed around it.
+struct PhotoChanges {
+    private var last: [String: String?]
+
+    init(_ styles: [Style]) {
+        last = Dictionary(styles.map { ($0.id, $0.customWallpaperPath) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    mutating func changed(in styles: [Style]) -> [String] {
+        var ids: [String] = []
+        for style in styles {
+            // A style seen for the first time (new or duplicated) brings its layout with it.
+            guard let previous = last[style.id] else { last[style.id] = style.customWallpaperPath; continue }
+            guard style.customWallpaperPath != previous else { continue }
+            last[style.id] = style.customWallpaperPath
+            if style.customWallpaperPath != nil { ids.append(style.id) }
+        }
+        return ids
+    }
+}
