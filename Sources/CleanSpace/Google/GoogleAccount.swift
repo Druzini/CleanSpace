@@ -67,6 +67,7 @@ final class GoogleAccount: ObservableObject {
     var isSignedIn: Bool { if case .signedIn = status { true } else { false } }
 
     private var accessToken: String?
+    private var refreshToken: String?
     private var accessExpiry = Date.distantPast
     private var server: LoopbackServer?
 
@@ -74,7 +75,9 @@ final class GoogleAccount: ObservableObject {
 
     private func refreshStatus() {
         if clientID.isEmpty { status = .notConfigured; return }
-        if Keychain.get("refreshToken") != nil {
+        // Never touch the Keychain here: it runs at launch on the main thread, and a
+        // Keychain prompt would freeze the whole desktop until it's answered.
+        if UserDefaults.standard.string(forKey: "google.email") != nil {
             status = .signedIn(email: UserDefaults.standard.string(forKey: "google.email") ?? "Google account")
         } else if status != .signingIn {
             status = .signedOut
@@ -145,6 +148,7 @@ final class GoogleAccount: ObservableObject {
             URLSession.shared.dataTask(with: r).resume()
         }
         Keychain.delete("refreshToken")
+        refreshToken = nil
         UserDefaults.standard.removeObject(forKey: "google.email")
         UserDefaults.standard.removeObject(forKey: "google.scopes")
         accessToken = nil
@@ -158,6 +162,7 @@ final class GoogleAccount: ObservableObject {
             ])
             guard let refresh = token.refresh_token else { throw GoogleError.message("Google didn't return a refresh token.") }
             Keychain.set(refresh, for: "refreshToken")
+            refreshToken = refresh
             remember(scopes: token.scope)
             accessToken = token.access_token
             accessExpiry = Date().addingTimeInterval(TimeInterval(token.expires_in ?? 3000) - 60)
@@ -210,7 +215,15 @@ final class GoogleAccount: ObservableObject {
     /// A valid access token, refreshed when it's about to expire.
     func token() async throws -> String {
         if let accessToken, accessExpiry > Date() { return accessToken }
-        guard let refresh = Keychain.get("refreshToken") else { throw GoogleError.signedOut }
+        // Read once, off the main thread (macOS may ask the user first).
+        if refreshToken == nil {
+            refreshToken = await Task.detached(priority: .userInitiated) { Keychain.get("refreshToken") }.value
+        }
+        guard let refresh = refreshToken else {
+            UserDefaults.standard.removeObject(forKey: "google.email")
+            refreshStatus()
+            throw GoogleError.signedOut
+        }
         do {
             let t = try await tokenRequest(["refresh_token": refresh, "grant_type": "refresh_token"])
             remember(scopes: t.scope)
@@ -220,6 +233,8 @@ final class GoogleAccount: ObservableObject {
         } catch GoogleError.http(400, _) {
             // The grant was revoked or expired: back to signed out.
             Keychain.delete("refreshToken")
+            refreshToken = nil
+            UserDefaults.standard.removeObject(forKey: "google.email")
             refreshStatus()
             throw GoogleError.signedOut
         }

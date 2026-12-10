@@ -68,19 +68,27 @@ final class AppState: ObservableObject {
     /// Switches the whole environment. Everything visual is drawn by CleanSpace,
     /// so this is one animated SwiftUI update plus a couple of cheap system calls.
     func applyStyle(_ id: String, animated: Bool = true) {
-        let started = Date()
+        StyleTiming.begin(id)
+        var t = CACurrentMediaTime()
+        func lap(_ name: String) {
+            let now = CACurrentMediaTime()
+            StyleTiming.part(name, (now - t) * 1000)
+            t = now
+        }
         styles.setActive(id)
-        let change = {
-            self.home.activate(styleID: id)
-            self.dock.activate(styleID: id)
-        }
+        lap("setActive")
+        // The home screen fades between its pages by itself; wrapping its data
+        // change in an animation would make SwiftUI rebuild every widget.
+        home.activate(styleID: id)
+        lap("home")
         if animated {
-            withAnimation(.easeInOut(duration: 0.35), change)
+            withAnimation(.easeInOut(duration: 0.35)) { dock.activate(styleID: id) }
         } else {
-            change()
+            dock.activate(styleID: id)
         }
+        lap("dock")
         applySystemSide()
-        Log.style.info("style \(id, privacy: .public) applied in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+        lap("system")
     }
 
     /// The parts of a style that live outside CleanSpace's own windows.
@@ -147,6 +155,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.settingsWindow.show(state: self.state)
         }
         state.runSetup = { [weak self] in self?.showSetup() }
+        if CommandLine.arguments.contains("--benchmark-styles") { StyleBenchmark.run(state) }
         // `--open-settings[=pane]` opens Settings at launch (for development and screenshots).
         if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--open-settings") }) {
             let name = arg.split(separator: "=").dropFirst().first.map(String.init) ?? ""

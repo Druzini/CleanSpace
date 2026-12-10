@@ -4,17 +4,75 @@ import SwiftUI
 /// (no image files, no licensing, sharp at any resolution).
 struct WallpaperView: View {
     let style: Style
+    /// Off for tools that render offscreen once and don't need the cache.
+    var cached = true
 
     var body: some View {
         ZStack {
             if let path = style.customWallpaperPath, let image = WallpaperCache.image(path) {
                 Image(nsImage: image).resizable().scaledToFill()
+            } else if cached {
+                GeometryReader { geo in
+                    BakedWallpaper(kind: style.wallpaper, size: geo.size)
+                }
             } else {
                 BuiltInWallpaperView(kind: style.wallpaper)
             }
             if style.dim > 0 { Color.black.opacity(style.dim) }
         }
         .clipped()
+    }
+}
+
+/// A built-in scene drawn once into a bitmap the size of the screen, then shown
+/// as a plain image. The scenes use big blurs and Canvas drawing that cost a few
+/// hundred milliseconds to draw; a style switch should only swap a picture.
+private struct BakedWallpaper: View {
+    let kind: BuiltInWallpaper
+    let size: CGSize
+    @ObservedObject private var store = BakedWallpapers.shared
+
+    var body: some View {
+        if let image = store.image(kind, size) {
+            Image(decorative: image, scale: store.scale).resizable()
+        } else {
+            BuiltInWallpaperView(kind: kind)
+                .onAppear { store.bake(kind, size) }
+        }
+    }
+}
+
+@MainActor
+final class BakedWallpapers: ObservableObject {
+    static let shared = BakedWallpapers()
+    @Published private var images: [String: CGImage] = [:]
+    private var pending: Set<String> = []
+    var scale: CGFloat { NSScreen.main?.backingScaleFactor ?? 2 }
+
+    private func key(_ kind: BuiltInWallpaper, _ size: CGSize) -> String {
+        "\(kind.rawValue)-\(Int(size.width))x\(Int(size.height))@\(Int(scale))"
+    }
+
+    func image(_ kind: BuiltInWallpaper, _ size: CGSize) -> CGImage? { images[key(kind, size)] }
+
+    /// Draws the scene on a later turn of the run loop, so the caller's frame isn't held up.
+    func bake(_ kind: BuiltInWallpaper, _ size: CGSize) {
+        guard size.width > 100, size.height > 100 else { return }
+        let k = key(kind, size)
+        guard images[k] == nil, !pending.contains(k) else { return }
+        pending.insert(k)
+        DispatchQueue.main.async { [self] in
+            let renderer = ImageRenderer(content: BuiltInWallpaperView(kind: kind).frame(width: size.width, height: size.height))
+            renderer.scale = scale
+            renderer.isOpaque = true
+            if let cg = renderer.cgImage { images[k] = cg }
+            pending.remove(k)
+        }
+    }
+
+    /// Bakes every built-in scene for this screen size ahead of time, one per run loop turn.
+    func prepareAll(for size: CGSize) {
+        for kind in BuiltInWallpaper.allCases { bake(kind, size) }
     }
 }
 

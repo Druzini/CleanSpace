@@ -72,7 +72,7 @@ enum SnapshotTool {
                     let style = state.styles.active
                     let panel = CGSize(width: CommandBarView.width, height: model.preferredHeight)
                     let view = ZStack {
-                        WallpaperView(style: style)
+                        WallpaperView(style: style, cached: false)
                         Color.black.opacity(0.25)   // stands in for the blur the real panel has
                         CommandBarView(model: model, run: { _ in }, close: {})
                             .frame(width: panel.width, height: panel.height)
@@ -91,7 +91,7 @@ enum SnapshotTool {
                         return AnyView(WidgetCard(widget: WidgetInstance(kind: .weather, col: 0, row: 0, size: size), size: metrics) { content })
                     }
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: state.styles.active)
+                        WallpaperView(style: state.styles.active, cached: false)
                         HStack(alignment: .top, spacing: 16) {
                             VStack(alignment: .leading, spacing: 16) {
                                 card(.small, AnyView(WeatherContent(report: report, size: .small, locationHint: {})))
@@ -131,7 +131,7 @@ enum SnapshotTool {
                         return AnyView(WidgetCard(widget: WidgetInstance(kind: .calendar, col: 0, row: 0, size: size), size: metrics) { content })
                     }
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: state.styles.active)
+                        WallpaperView(style: state.styles.active, cached: false)
                         HStack(alignment: .top, spacing: 16) {
                             VStack(alignment: .leading, spacing: 16) {
                                 card(.small, AnyView(CalendarContent(state: .agenda(agenda), size: .small)))
@@ -167,7 +167,7 @@ enum SnapshotTool {
                         return AnyView(WidgetCard(widget: WidgetInstance(kind: .system, col: 0, row: 0, size: size), size: metrics) { content })
                     }
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: state.styles.active)
+                        WallpaperView(style: state.styles.active, cached: false)
                         HStack(alignment: .top, spacing: 16) {
                             VStack(alignment: .leading, spacing: 16) {
                                 card(.small, AnyView(SystemContent(snapshot: mac, size: .small)))
@@ -204,7 +204,7 @@ enum SnapshotTool {
                         return AnyView(WidgetCard(widget: WidgetInstance(kind: .nowPlaying, col: 0, row: 0, size: size), size: metrics) { content })
                     }
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: state.styles.active)
+                        WallpaperView(style: state.styles.active, cached: false)
                         HStack(alignment: .top, spacing: 16) {
                             VStack(alignment: .leading, spacing: 16) {
                                 card(.small, AnyView(NowPlayingContent(track: .sample(), size: .small, artwork: cover, color: pink)))
@@ -237,7 +237,7 @@ enum SnapshotTool {
                         return AnyView(WidgetCard(widget: WidgetInstance(kind: .mail, col: 0, row: 0, size: size), size: metrics) { content })
                     }
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: state.styles.active)
+                        WallpaperView(style: state.styles.active, cached: false)
                         VStack(alignment: .leading, spacing: 16) {
                             HStack(alignment: .top, spacing: 16) {
                                 card(.small, AnyView(MailContent(snapshot: mail, size: .small)))
@@ -309,7 +309,7 @@ enum SnapshotTool {
                         driveFile("4", "Car licence.pdf", "application/pdf", 5 * day)],
                         storage: DriveStorage(used: 573_000_000_000, limit: 2_200_000_000_000))
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: state.styles.active)
+                        WallpaperView(style: state.styles.active, cached: false)
                         VStack(alignment: .leading, spacing: 16) {
                             HStack(alignment: .top, spacing: 16) {
                                 card(.mail, .medium, AnyView(GmailNative(snapshot: gmail, size: .medium, now: now)))
@@ -417,7 +417,7 @@ enum SnapshotTool {
                         return AnyView(WidgetCard(widget: WidgetInstance(kind: kind, col: 0, row: 0, size: size), size: metrics) { content })
                     }
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: style)
+                        WallpaperView(style: style, cached: false)
                         VStack(alignment: .leading, spacing: 16) {
                             HStack(alignment: .top, spacing: 16) {
                                 card(.clock, .small, AnyView(ClockContent(date: now, size: .small)))
@@ -483,7 +483,7 @@ enum SnapshotTool {
                                       ("menustrip-file", AppMenuModel(preview: "Safari", icon: icon, topLevel: titles, path: [titles[0]], items: file))] {
                     let style = state.styles.active
                     let view = ZStack {
-                        WallpaperView(style: style)
+                        WallpaperView(style: style, cached: false)
                         AppMenuStripView(model: model, height: 79).frame(width: 560, height: 79)
                     }.injecting(state)
                     if let rep = render(view, size: CGSize(width: 600, height: 110), wait: 0.3) {

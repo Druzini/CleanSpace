@@ -284,7 +284,7 @@ enum HomeGrid {
 /// The screen is split into zones: the menu bar (when shown), the headline,
 /// the widget grid and the Dock. Widgets live only in the grid zone, so they
 /// can never cover the headline or sit under the Dock.
-struct HomeGridMetrics {
+struct HomeGridMetrics: Equatable {
     static let cell: CGFloat = 76
     static let gap: CGFloat = 16
     static var stride: CGFloat { cell + gap }
@@ -429,6 +429,23 @@ final class HomeStore: ObservableObject {
             return HomeGrid.resolved(saved, columns: grid.columns, rows: grid.rows)
         }
         return StylePresets.layout(for: styleID, columns: grid.columns, rows: grid.rows)
+    }
+
+    /// The style's layout as last stored (no re-resolving), for pages kept in the background.
+    func storedLayout(for styleID: String) -> [WidgetInstance] {
+        styleID == activeStyleID ? widgets : (layouts[styleID] ?? layout(for: styleID))
+    }
+
+    /// Gives every style a stored layout (presets get fixed widget ids), so pages
+    /// kept alive for other styles show the same widgets every time they're drawn.
+    func storePresetLayouts(for styleIDs: [String]) {
+        guard screenSize != nil else { return }
+        var changed = false
+        for id in styleIDs where layouts[id] == nil {
+            layouts[id] = layout(for: id)
+            changed = true
+        }
+        if changed { scheduleSave() }
     }
 
     /// Grid size a style gets on the current screen (styles differ: headline, menu bar, Dock).

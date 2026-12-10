@@ -7,6 +7,9 @@ struct HomeScreenView: View {
     @EnvironmentObject private var styles: StyleStore
     @EnvironmentObject private var home: HomeStore
     @EnvironmentObject private var state: AppState
+    /// Styles whose page of widgets is built. Pages stay alive when hidden, so a
+    /// style switch only reveals a page instead of building every widget again.
+    @State private var livePages: Set<String> = []
 
     var body: some View {
         let style = styles.active
@@ -20,6 +23,8 @@ struct HomeScreenView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { if home.isEditing { home.showingGallery = false } }
                     .contextMenu { desktopMenu }
+                    // Draw every style's scene now, so switching later only swaps a picture.
+                    .task(id: "\(Int(geo.size.width))x\(Int(geo.size.height))") { BakedWallpapers.shared.prepareAll(for: geo.size) }
 
                 if isPrimaryDisplay {
                     if style.headline != .none {
@@ -33,9 +38,18 @@ struct HomeScreenView: View {
 
                     if home.isEditing { GridDots(metrics: metrics) }
 
-                    ForEach(home.widgets) { widget in
-                        WidgetContainer(widget: widget, metrics: metrics)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    ForEach(styles.styles.filter { livePages.contains($0.id) || $0.id == style.id }) { page in
+                        let active = page.id == style.id
+                        let pageMetrics = active ? metrics : HomeGridMetrics(size: geo.size, style: page)
+                        StylePage(style: page, widgets: active ? home.widgets : home.storedLayout(for: page.id),
+                                  metrics: pageMetrics, isEditing: active && home.isEditing, home: home)
+                            .equatable()
+                            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                        .opacity(active ? 1 : 0)
+                        .allowsHitTesting(active)
+                        .accessibilityHidden(!active)
+                        // Only the fade animates: an animated data change would rebuild every widget.
+                        .animation(.easeInOut(duration: 0.3), value: active)
                     }
 
                     if home.isEditing {
@@ -50,6 +64,15 @@ struct HomeScreenView: View {
                 }
             }
             .onAppear { home.updateScreen(geo.size) }
+            // Build the other styles' pages once things have settled after launch.
+            .task(id: isPrimaryDisplay) {
+                guard isPrimaryDisplay else { return }
+                try? await Task.sleep(for: .seconds(4))
+                let ids = styles.styles.map(\.id)
+                home.storePresetLayouts(for: ids)
+                livePages = Set(ids)
+            }
+            .onChange(of: styles.activeID) { _, id in livePages.insert(id) }
             .onChange(of: geo.size) { _, size in home.updateScreen(size) }
             // Editing the style (headline, menu bar, Dock shape) changes the grid zone.
             .onChange(of: [metrics.columns, metrics.rows]) { _, grid in
@@ -57,8 +80,6 @@ struct HomeScreenView: View {
             }
         }
         .ignoresSafeArea()
-        .fontDesign(style.font.design)
-        .tint(style.accent)
         .onExitCommand { home.isEditing = false; home.showingGallery = false }
     }
 
@@ -82,22 +103,55 @@ struct HomeScreenView: View {
     }
 }
 
+// MARK: - A style's page of widgets
+
+/// One style's widgets. Equatable, so a style switch only redraws the pages
+/// whose inputs changed (the one leaving and the one arriving).
+private struct StylePage: View, Equatable {
+    let style: Style
+    let widgets: [WidgetInstance]
+    let metrics: HomeGridMetrics
+    let isEditing: Bool
+    let home: HomeStore
+
+    nonisolated static func == (a: StylePage, b: StylePage) -> Bool {
+        a.style == b.style && a.widgets == b.widgets && a.metrics == b.metrics && a.isEditing == b.isEditing
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(widgets) { widget in
+                WidgetContainer(widget: widget, metrics: metrics, style: style, isEditing: isEditing, home: home)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+        }
+        // The page's own style, so switching styles leaves hidden pages untouched.
+        .fontDesign(style.font.design)
+        .tint(style.accent)
+    }
+}
+
 // MARK: - Widget container (placement, drag, edit chrome)
 
 private struct WidgetContainer: View {
     let widget: WidgetInstance
     let metrics: HomeGridMetrics
+    let style: Style
+    let isEditing: Bool
+    /// Not observed: the page passes what changes (widget, editing), so a layout
+    /// change elsewhere doesn't redraw every widget on every page.
+    let home: HomeStore
 
-    @EnvironmentObject private var home: HomeStore
     @State private var drag: CGSize = .zero
     @State private var showConfig = false
 
     var body: some View {
         let frame = metrics.frame(widget.rect)
-        WidgetCard(widget: widget, size: frame.size) {
+        StyledWidgetCard(widget: widget, size: frame.size, style: style) {
             WidgetContent(widget: widget)
         }
-        .overlay { if home.isEditing { editOverlay } }
+        .overlay { if isEditing { editOverlay } }
+        .onAppear { StyleTiming.appeared += 1 }
         .scaleEffect(drag == .zero ? 1 : 1.03)
         .shadow(color: .black.opacity(drag == .zero ? 0 : 0.3), radius: 16, y: 8)
         .offset(x: frame.minX + drag.width, y: frame.minY + drag.height)
@@ -109,7 +163,7 @@ private struct WidgetContainer: View {
         .contextMenu {
             Button("Edit Widget…") { showConfig = true }
             Menu("Size") { sizeButtons }
-            Button(home.isEditing ? "Done Editing" : "Edit Home Screen") { home.isEditing.toggle() }
+            Button(isEditing ? "Done Editing" : "Edit Home Screen") { home.isEditing.toggle() }
             Divider()
             Button("Remove Widget", role: .destructive) { home.remove(widget.id) }
         }
@@ -164,17 +218,29 @@ private struct WidgetContainer: View {
 }
 
 /// The widget surface, drawn in the active style's look, with an optional tint.
+/// A card in the active style (previews, snapshots). The home screen uses
+/// `StyledWidgetCard` with its page's style so cards don't follow every style change.
 struct WidgetCard<Content: View>: View {
+    let widget: WidgetInstance
+    let size: CGSize
+    @ViewBuilder var content: Content
+    @EnvironmentObject private var styles: StyleStore
+
+    var body: some View {
+        StyledWidgetCard(widget: widget, size: size, style: styles.active) { content }
+    }
+}
+
+struct StyledWidgetCard<Content: View>: View {
     let widget: WidgetInstance
     /// The card's exact size. Content is laid out inside it and clipped, so a
     /// widget can never spill over its neighbours or off the screen.
     let size: CGSize
+    let style: Style
     @ViewBuilder var content: Content
-    @EnvironmentObject private var styles: StyleStore
     @State private var backdrop: WidgetBackdrop?
 
     var body: some View {
-        let style = styles.active
         let tokens = LookTokens(style: style)
         let shape = RoundedRectangle(cornerRadius: style.look == .neon ? 22 : 28, style: .continuous)
         let plain = widget.bool("plain", false)
@@ -190,7 +256,7 @@ struct WidgetCard<Content: View>: View {
         // A picture behind the card always carries white text.
         let scheme: ColorScheme = shown != nil || palette.isDark ? .dark : .light
         let m3 = native ? GoogleSurface.scheme(seed: tint ?? style.seed, dark: scheme == .dark)
-                        : Self.scheme(band: bandColor, body: palette.body(bandColor), dark: scheme == .dark)
+                        : WidgetCard<EmptyView>.scheme(band: bandColor, body: palette.body(bandColor), dark: scheme == .dark)
         let bodyFill = native ? m3.surfaceContainer : palette.body(bandColor)
         let theme = WidgetTheme(look: style.look, hue: m3.primary, isLight: scheme == .light,
                                 font: style.font.design, hasBackdrop: shown != nil, m3: m3)
