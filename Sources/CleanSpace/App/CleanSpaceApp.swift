@@ -221,6 +221,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                                                                   queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.state.home.analysisArrived() }
         }
+        // Analyses already on disk: compose what was waiting since before this build.
+        state.home.analysisArrived()
 
         state.applyStyle(state.styles.activeID, animated: false)
 

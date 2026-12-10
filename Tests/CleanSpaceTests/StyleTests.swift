@@ -162,6 +162,29 @@ struct StyleStoreTests {
         #expect(changes.changed(in: [a, b, copy]).isEmpty)
     }
 
+    @Test func layoutsSavedBeforeCompositionAreComposedOnce() throws {
+        let file = tempURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        photoHome(file).saveNow()
+        // Strip the key, as a home.json written by an older build has none.
+        var json = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        json["autoComposed"] = nil
+        try JSONSerialization.data(withJSONObject: json).write(to: file)
+
+        let home = photoHome(file)
+        home.mapProvider = forest(home)
+        home.analysisArrived()
+        #expect(home.autoComposed.contains("work"))
+        home.saveNow()
+        // Once only: the next launch keeps whatever the user does from here.
+        let again = photoHome(file)
+        again.mapProvider = forest(again)
+        again.remove(try #require(again.widgets.first).id)
+        let edited = again.widgets
+        again.analysisArrived()
+        #expect(again.widgets == edited)
+    }
+
     @Test func gradientWallpaperLeavesTheLayoutAlone() {
         let file = tempURL()
         defer { try? FileManager.default.removeItem(at: file) }

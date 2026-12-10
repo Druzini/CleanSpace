@@ -371,6 +371,11 @@ final class HomeStore: ObservableObject {
     private(set) var autoComposed: Set<String> = []
     /// Styles waiting for their photo's analysis before they can be composed.
     private var pendingCompose: Set<String> = []
+    /// The layouts were saved before composition existed: every photo style is
+    /// composed once, as its analysis becomes ready. Saved (as a missing key) until done.
+    private var composeOnce = false
+    /// Styles the user edited by hand since launch; the one-time compose leaves them be.
+    private var editedByHand: Set<String> = []
     /// The shape the composer chose last, per style (nil: it fell back to SmartLayout). For review sheets.
     private(set) var lastComposition: [String: Composition?] = [:]
     /// The photo map for a style; tests replace it. Nil uses `wallpaperMap(for:)`.
@@ -402,9 +407,11 @@ final class HomeStore: ObservableObject {
             if let file = try? JSONDecoder().decode(HomeFile.self, from: data) {
                 layouts = file.layouts
                 autoComposed = Set(file.autoComposed ?? [])
+                composeOnce = file.autoComposed == nil
                 if (file.version ?? 1) < Self.fileVersion { layouts = Self.migrate(layouts) }
             } else if let legacy = try? JSONDecoder().decode([WidgetInstance].self, from: data) {
                 layouts = ["work": legacy]   // pre-Styles layout becomes the Work style
+                composeOnce = true
             }
         }
         widgets = layouts[activeStyleID] ?? []
@@ -533,11 +540,22 @@ final class HomeStore: ObservableObject {
     private func markManual() {
         autoComposed.remove(activeStyleID)
         pendingCompose.remove(activeStyleID)
+        editedByHand.insert(activeStyleID)
     }
 
     /// A photo's analysis finished: compose the styles that were waiting for it.
     func analysisArrived() {
+        if composeOnce {
+            for id in Set(layouts.keys).union([activeStyleID]).subtracting(editedByHand)
+            where styleLookup(id)?.customWallpaperPath != nil && !autoComposed.contains(id) {
+                pendingCompose.insert(id)
+            }
+        }
         for id in pendingCompose.sorted() { compose(styleID: id) }
+        if composeOnce && pendingCompose.isEmpty {
+            composeOnce = false
+            scheduleSave()
+        }
     }
 
     /// The style's layout as last stored (no re-resolving), for pages kept in the background.
@@ -725,7 +743,7 @@ final class HomeStore: ObservableObject {
 
     func saveNow() {
         guard let data = try? JSONEncoder().encode(HomeFile(layouts: layouts, version: Self.fileVersion,
-                                                            autoComposed: autoComposed.sorted())) else { return }
+                                                            autoComposed: composeOnce ? nil : autoComposed.sorted())) else { return }
         try? data.write(to: fileURL, options: .atomic)
     }
 }
