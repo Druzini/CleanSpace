@@ -366,6 +366,13 @@ final class HomeStore: ObservableObject {
     private var gridKnown = false
     /// Every style's layout, keyed by style id.
     private(set) var layouts: [String: [WidgetInstance]] = [:]
+    /// Styles whose layout the composer made. A manual change takes a style out,
+    /// so its layout is only re-anchored, not remade, when the screen changes.
+    private(set) var autoComposed: Set<String> = []
+    /// Styles waiting for their photo's analysis before they can be composed.
+    private var pendingCompose: Set<String> = []
+    /// The photo map for a style; tests replace it. Nil uses `wallpaperMap(for:)`.
+    var mapProvider: ((Style) -> WallpaperMap?)?
     private let fileURL: URL
     private var saveTask: Task<Void, Never>?
 
@@ -376,6 +383,8 @@ final class HomeStore: ObservableObject {
     private struct HomeFile: Codable {
         var layouts: [String: [WidgetInstance]]
         var version: Int?
+        /// Styles whose layout the composer made (and may remake); added later, so optional.
+        var autoComposed: [String]?
     }
     static let fileVersion = 2
 
@@ -390,6 +399,7 @@ final class HomeStore: ObservableObject {
         if let data = try? Data(contentsOf: self.fileURL) {
             if let file = try? JSONDecoder().decode(HomeFile.self, from: data) {
                 layouts = file.layouts
+                autoComposed = Set(file.autoComposed ?? [])
                 if (file.version ?? 1) < Self.fileVersion { layouts = Self.migrate(layouts) }
             } else if let legacy = try? JSONDecoder().decode([WidgetInstance].self, from: data) {
                 layouts = ["work": legacy]   // pre-Styles layout becomes the Work style
@@ -464,7 +474,7 @@ final class HomeStore: ObservableObject {
     /// Moves the current widgets into the wallpaper's quiet areas (same widgets,
     /// same settings; sizes may shrink to fit).
     func arrangeAroundWallpaper() {
-        guard let style = styleLookup(activeStyleID) else { return }
+        guard !compose(styleID: activeStyleID), let style = styleLookup(activeStyleID) else { return }
         widgets = SmartLayout.arrange(SmartLayout.plan(from: widgets), busy: busyMap(for: style))
     }
 
@@ -472,7 +482,44 @@ final class HomeStore: ObservableObject {
     func arrangeStylePlan() {
         guard let style = styleLookup(activeStyleID) else { return }
         let plan = StylePresets.plan(for: activeStyleID) ?? SmartLayout.plan(from: widgets)
-        widgets = SmartLayout.arrange(plan, busy: busyMap(for: style))
+        let busy = busyMap(for: style)
+        if let map = photoMap(for: style) {
+            widgets = Composer.compose(plan, map: map, busy: busy)?.widgets ?? SmartLayout.arrange(plan, busy: busy)
+            autoComposed.insert(activeStyleID)
+            scheduleSave()
+        } else {
+            widgets = SmartLayout.arrange(plan, busy: busy)
+        }
+    }
+
+    private func photoMap(for style: Style) -> WallpaperMap? {
+        mapProvider.map { $0(style) } ?? wallpaperMap(for: style)
+    }
+
+    /// Lays the style's current widgets out as a composition on its photo.
+    /// Returns false (and changes nothing) when there's no analysed photo; a photo
+    /// still being analysed is composed by `analysisArrived()`.
+    @discardableResult
+    func compose(styleID: String) -> Bool {
+        guard let style = styleLookup(styleID) else { return false }
+        guard let map = photoMap(for: style) else {
+            if style.customWallpaperPath != nil { pendingCompose.insert(styleID) }
+            return false
+        }
+        let current = styleID == activeStyleID ? widgets : layout(for: styleID)
+        let plan = SmartLayout.plan(from: current)
+        let busy = busyMap(for: style)
+        let result = Composer.compose(plan, map: map, busy: busy)?.widgets ?? SmartLayout.arrange(plan, busy: busy)
+        pendingCompose.remove(styleID)
+        autoComposed.insert(styleID)
+        if styleID == activeStyleID { widgets = result } else { layouts[styleID] = result }
+        scheduleSave()
+        return true
+    }
+
+    /// A photo's analysis finished: compose the styles that were waiting for it.
+    func analysisArrived() {
+        for id in pendingCompose.sorted() { compose(styleID: id) }
     }
 
     /// The style's layout as last stored (no re-resolving), for pages kept in the background.
@@ -552,6 +599,8 @@ final class HomeStore: ObservableObject {
             widgets = layout(for: activeStyleID)
             return
         }
+        // The photo is cropped differently now: a composed layout is made again.
+        if !first, autoComposed.contains(activeStyleID), compose(styleID: activeStyleID) { return }
         let resolved = HomeGrid.resolved(widgets, columns: columns, rows: rows)
         if resolved != widgets { widgets = resolved }
     }
@@ -578,13 +627,17 @@ final class HomeStore: ObservableObject {
                 var w = WidgetInstance(kind: kind, col: slot.col, row: slot.row, size: size)
                 w.reanchor(columns: columns, rows: rows)
                 widgets.append(w)
+                autoComposed.remove(activeStyleID)
                 return true
             }
         }
         return false
     }
 
-    func remove(_ id: UUID) { widgets.removeAll { $0.id == id } }
+    func remove(_ id: UUID) {
+        widgets.removeAll { $0.id == id }
+        autoComposed.remove(activeStyleID)
+    }
 
     /// Moves a widget if the target cells are on screen and free.
     @discardableResult
@@ -599,6 +652,7 @@ final class HomeStore: ObservableObject {
         widgets[i].col = col
         widgets[i].row = row
         widgets[i].reanchor(columns: columns, rows: rows)
+        autoComposed.remove(activeStyleID)
         return true
     }
 
@@ -611,6 +665,7 @@ final class HomeStore: ObservableObject {
            HomeGrid.isFree(inPlace, among: widgets, ignoring: id) {
             widgets[i].size = size
             widgets[i].reanchor(columns: columns, rows: rows)
+            autoComposed.remove(activeStyleID)
             return true
         }
         let others = widgets.filter { $0.id != id }
@@ -618,6 +673,7 @@ final class HomeStore: ObservableObject {
         widgets[i].size = size
         (widgets[i].col, widgets[i].row) = slot
         widgets[i].reanchor(columns: columns, rows: rows)
+        autoComposed.remove(activeStyleID)
         return true
     }
 
@@ -650,7 +706,8 @@ final class HomeStore: ObservableObject {
     }
 
     func saveNow() {
-        guard let data = try? JSONEncoder().encode(HomeFile(layouts: layouts, version: Self.fileVersion)) else { return }
+        guard let data = try? JSONEncoder().encode(HomeFile(layouts: layouts, version: Self.fileVersion,
+                                                            autoComposed: autoComposed.sorted())) else { return }
         try? data.write(to: fileURL, options: .atomic)
     }
 }

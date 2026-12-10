@@ -139,6 +139,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let setup = SetupWindowController()
     private let settingsWindow = SettingsWindowController()
     private var styleEdits: AnyCancellable?
+    private var wallpaperEdits: AnyCancellable?
+    private var analysisObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Log.app.notice("launch: accessibility \(AXIsProcessTrusted() ? "trusted" : "missing", privacy: .public)")
@@ -209,6 +211,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Editing the active style in Settings applies live.
         styleEdits = state.styles.$styles.dropFirst().debounce(for: .milliseconds(150), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.state.applySystemSide() }
+
+        // A new photo for a style: lay its widgets out around the photo.
+        var lastPhotos = Dictionary(uniqueKeysWithValues: state.styles.styles.map { ($0.id, $0.customWallpaperPath) })
+        wallpaperEdits = state.styles.$styles.dropFirst().receive(on: RunLoop.main).sink { [weak self] styles in
+            for style in styles where style.customWallpaperPath != lastPhotos[style.id] ?? nil {
+                lastPhotos[style.id] = style.customWallpaperPath
+                if style.customWallpaperPath != nil { self?.state.home.compose(styleID: style.id) }
+            }
+        }
+        analysisObserver = NotificationCenter.default.addObserver(forName: PhotoAnalysisIndex.didChange, object: nil,
+                                                                  queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.state.home.analysisArrived() }
+        }
 
         state.applyStyle(state.styles.activeID, animated: false)
 

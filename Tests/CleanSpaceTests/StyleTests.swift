@@ -69,6 +69,111 @@ struct StyleStoreTests {
         #expect(home.widgets.count == 1 && home.widgets[0].kind == .notes)
     }
 
+    // MARK: - Composing around the photo
+
+    /// A home on a 1728×1117 screen whose Work style shows a photo.
+    private func photoHome(_ file: URL) -> HomeStore {
+        let home = HomeStore(fileURL: file)
+        home.styleLookup = { id in
+            guard var s = StylePresets.all.first(where: { $0.id == id }) else { return nil }
+            s.customWallpaperPath = "/photos/forest.jpg"
+            return s
+        }
+        home.updateScreen(CGSize(width: 1728, height: 1117))
+        home.activate(styleID: "work")
+        return home
+    }
+
+    /// Trees on both sides of the grid, light in the middle.
+    private func forest(_ home: HomeStore) -> (Style) -> WallpaperMap? {
+        { style in
+            let g = home.grid(for: style.id)
+            return WallpaperMap.synthetic(columns: g.columns, rows: g.rows,
+                                          mass: { c, _ in c < 4 || c >= g.columns - 4 ? 0.9 : 0.1 },
+                                          light: { c, _ in abs(Double(c) - Double(g.columns) / 2) < 2 ? 0.9 : 0 })
+        }
+    }
+
+    @Test func choosingAPhotoComposesThatStyle() {
+        let file = tempURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let home = photoHome(file)
+        let before = home.widgets
+        home.mapProvider = forest(home)
+        #expect(home.compose(styleID: "work"))
+        #expect(home.autoComposed.contains("work"))
+        #expect(home.widgets.map(\.rect) != before.map(\.rect))
+        #expect(Set(home.widgets.map(\.id)) == Set(before.map(\.id)))   // same widgets, rearranged
+    }
+
+    @Test func unanalysedPhotoWaitsThenComposes() {
+        let file = tempURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let home = photoHome(file)
+        home.mapProvider = { _ in nil }
+        let before = home.widgets
+        #expect(!home.compose(styleID: "work"))
+        #expect(home.widgets == before && !home.autoComposed.contains("work"))
+        home.mapProvider = forest(home)
+        home.analysisArrived()
+        #expect(home.autoComposed.contains("work"))
+    }
+
+    @Test func gradientWallpaperLeavesTheLayoutAlone() {
+        let file = tempURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let home = HomeStore(fileURL: file)   // presets: no photo
+        home.updateScreen(CGSize(width: 1728, height: 1117))
+        home.activate(styleID: "work")
+        home.mapProvider = { _ in nil }
+        let before = home.widgets
+        #expect(!home.compose(styleID: "work"))
+        home.mapProvider = forest(home)
+        home.analysisArrived()   // nothing was waiting
+        #expect(home.widgets == before && home.autoComposed.isEmpty)
+    }
+
+    @Test func manualEditStopsRecomposeOnScreenChange() throws {
+        let file = tempURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let home = photoHome(file)
+        var calls = 0
+        let provider = forest(home)
+        home.mapProvider = { calls += 1; return provider($0) }
+        home.compose(styleID: "work")
+        let w = try #require(home.widgets.first)
+        home.remove(w.id)
+        #expect(!home.autoComposed.contains("work"))
+        let callsBefore = calls
+        home.updateScreen(CGSize(width: 1440, height: 900))
+        #expect(calls == callsBefore)
+    }
+
+    @Test func composedLayoutRecomposesOnScreenChange() {
+        let file = tempURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let home = photoHome(file)
+        var calls = 0
+        let provider = forest(home)
+        home.mapProvider = { calls += 1; return provider($0) }
+        home.compose(styleID: "work")
+        let callsBefore = calls
+        home.updateScreen(CGSize(width: 1440, height: 900))
+        #expect(calls > callsBefore)
+        #expect(home.autoComposed.contains("work"))
+        #expect(home.widgets.allSatisfy { HomeGrid.fits($0.rect, columns: home.columns, rows: home.rows) })
+    }
+
+    @Test func autoComposedIsSaved() {
+        let file = tempURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let home = photoHome(file)
+        home.mapProvider = forest(home)
+        home.compose(styleID: "work")
+        home.saveNow()
+        #expect(HomeStore(fileURL: file).autoComposed.contains("work"))
+    }
+
     @Test func legacySingleLayoutBecomesWorkStyle() throws {
         let file = tempURL()
         defer { try? FileManager.default.removeItem(at: file) }

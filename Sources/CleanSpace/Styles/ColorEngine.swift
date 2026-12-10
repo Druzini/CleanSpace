@@ -146,8 +146,12 @@ final class PhotoAnalysisIndex: @unchecked Sendable {
         return byPath[path]
     }
 
+    /// Posted (on the main queue) after the analyses change.
+    static let didChange = Notification.Name("PhotoAnalysisIndex.didChange")
+
     func replace(_ entries: [String: PhotoAnalysis]) {
         lock.lock(); byPath = entries; lock.unlock()
+        DispatchQueue.main.async { NotificationCenter.default.post(name: Self.didChange, object: nil) }
     }
 }
 
