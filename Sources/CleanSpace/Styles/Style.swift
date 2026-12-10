@@ -86,6 +86,8 @@ struct Style: Codable, Identifiable, Hashable {
     var dim: Double
     var look: WidgetLook
     var accentHex: String
+    /// The user picked the accent by hand. Otherwise photos and gradients choose it.
+    var manualAccent: Bool? = nil
     var font: StyleFont
     var headline: Headline
     var dockShape: DockShape
@@ -94,7 +96,13 @@ struct Style: Codable, Identifiable, Hashable {
     var blockMode: BlockMode = .hide
     var isBuiltIn = false
 
-    var accent: Color { Color(hex: accentHex) ?? .accentColor }
+    /// Colors taken from the background (nil for built-in scenes).
+    var derivedColors: DerivedColors? { ColorEngine.derive(self) }
+
+    var accent: Color {
+        if manualAccent != true, let derived = derivedColors { return derived.accent.color }
+        return Color(hex: accentHex) ?? .accentColor
+    }
     /// Text color that reads well on this style's widgets.
     var prefersLightContent: Bool { look != .light }
 }

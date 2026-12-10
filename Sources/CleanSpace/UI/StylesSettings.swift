@@ -156,9 +156,18 @@ private struct StyleEditor: View {
                     ForEach(WidgetLook.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                if style.derivedColors != nil {
+                    Toggle("Accent from the wallpaper", isOn: Binding(
+                        get: { style.manualAccent != true },
+                        set: { auto in
+                            if !auto { style.accentHex = style.accent.hexString }
+                            style.manualAccent = auto ? nil : true
+                        }))
+                }
                 ColorPicker("Accent", selection: Binding(
                     get: { style.accent },
-                    set: { style.accentHex = $0.hexString }), supportsOpacity: false)
+                    set: { style.accentHex = $0.hexString; style.manualAccent = style.derivedColors == nil ? nil : true }),
+                    supportsOpacity: false)
                 Picker("Font", selection: $style.font) {
                     ForEach(StyleFont.allCases) { Text($0.title).tag($0) }
                 }
@@ -221,6 +230,14 @@ private struct StyleEditor: View {
         panel.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
         guard panel.runModal() == .OK, let url = panel.url else { return }
         style.customWallpaperPath = url.path
+        style.gradient = nil
+        // Copy it into the library, so it's analysed and keeps working if the original moves.
+        Task {
+            let library = PhotoLibrary.shared
+            if let photo = await library.importFile(url) {
+                style.customWallpaperPath = library.url(of: photo).path
+            }
+        }
     }
 
     private func pickBlockedApps() {

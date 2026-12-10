@@ -24,6 +24,8 @@ enum SnapshotTool {
         /// A folder of photos: imports them into a throwaway library and renders
         /// the gallery plus a home screen on the first photo.
         var photos: URL? = nil
+        /// With --photos: also render every photo as a full screen (slow).
+        var colorSheet = false
     }
 
     static func run(_ args: [String]) -> Int32 {
@@ -517,6 +519,7 @@ enum SnapshotTool {
     private static func renderPhotos(_ folder: URL, options: Options) -> Int {
         let state = freshState(fromUser: false)
         let library = PhotoLibrary(folder: AppEnvironment.dataDirectory().appendingPathComponent("wallpapers"))
+        library.isIndexSource = true
         var result: PhotoLibrary.ImportResult?
         Task { result = await library.importFolder(folder) }
         while result == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
@@ -596,6 +599,29 @@ enum SnapshotTool {
                 print("✓ gradient-home  colors of \(photo.photographer ?? "")")
             }
             state.styles.update(state.styles.activeID) { $0.gradient = nil }
+        }
+
+        // Color engine review: every photo as a full screen, colors taken from the photo.
+        if options.colorSheet {
+            var shots: [(String, NSBitmapImageRep)] = []
+            state.applyStyle(options.styles?.first ?? "minimal", animated: false)
+            for photo in library.photos {
+                let photoPath = library.url(of: photo).path
+                state.styles.update(state.styles.activeID) { $0.customWallpaperPath = photoPath; $0.gradient = nil; $0.manualAccent = nil }
+                let style = state.styles.active
+                // Decode the photo first, as the app has by the time anyone looks.
+                let size = options.sizes[0]
+                _ = DecodedPhotos.shared.decodeNow(photoPath, maxPixel: Int(max(size.width, size.height) * DecodedPhotos.shared.scale))
+                let scene = SnapshotScene(style: style, size: size).injecting(state)
+                guard let rep = render(scene, size: size, wait: 0.8) else { continue }
+                let d = style.derivedColors
+                shots.append(("\(photo.photographer ?? "")  ·  accent \(d?.accent.hex ?? "-")  ·  \(d.map { $0.isLight ? "light" : "dark" } ?? "-")", rep))
+                print("   \(photo.photographer ?? "")  accent \(d?.accent.hex ?? "-")  seed \(d?.seed.hex ?? "-")  lum \(String(format: "%.2f", d?.luminance ?? 0)) top \(String(format: "%.2f", d?.topLuminance ?? 0))")
+            }
+            if let sheet = contactSheet(shots) {
+                write(sheet, to: options.out.appendingPathComponent("colors.png"))
+                print("✓ colors (\(shots.count) screens)")
+            }
         }
 
         var path: String? = nil
@@ -739,6 +765,7 @@ enum SnapshotTool {
             case "--wait": guard let v = value(), let t = Double(v) else { return nil }; o.wait = t
             case "--from-user": o.fromUser = true
             case "--picker": o.picker = true
+            case "--colors": o.colorSheet = true
             case "--photos": guard let v = value() else { return nil }; o.photos = URL(fileURLWithPath: v, isDirectory: true)
             default: return nil
             }

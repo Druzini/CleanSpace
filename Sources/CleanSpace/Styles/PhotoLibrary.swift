@@ -25,11 +25,15 @@ struct LibraryPhoto: Codable, Identifiable, Hashable {
 /// `library.json` the list with credits.
 @MainActor
 final class PhotoLibrary: ObservableObject {
-    static let shared = PhotoLibrary()
+    static let shared: PhotoLibrary = {
+        let library = PhotoLibrary()
+        library.isIndexSource = true
+        return library
+    }()
 
-    @Published private(set) var photos: [LibraryPhoto] = []
+    @Published private(set) var photos: [LibraryPhoto] = [] { didSet { publishIndex() } }
     /// Analysis per photo id, in `analysis.json`. Filled in the background.
-    @Published private(set) var analyses: [String: PhotoAnalysis] = [:]
+    @Published private(set) var analyses: [String: PhotoAnalysis] = [:] { didSet { publishIndex() } }
     private var analyzing = false
     let folder: URL
 
@@ -37,6 +41,7 @@ final class PhotoLibrary: ObservableObject {
         self.folder = folder
         photos = Self.load(from: folder)
         analyses = Self.loadAnalyses(from: folder)
+        publishIndex()
     }
 
     var photosFolder: URL { folder.appendingPathComponent("photos", isDirectory: true) }
@@ -64,6 +69,7 @@ final class PhotoLibrary: ObservableObject {
     @discardableResult
     func importFiles(_ files: [URL]) async -> ImportResult {
         var result = ImportResult()
+        lastImportedIDs = []
         var known = Set(photos.map(\.id))
         let photosFolder = photosFolder, previewsFolder = previewsFolder
         for file in files where Self.isImage(file) {
@@ -73,16 +79,29 @@ final class PhotoLibrary: ObservableObject {
             }.value
             switch imported {
             case .added(let photo):
+                lastImportedIDs.append(photo.id)
                 photos.append(photo)
                 known.insert(photo.id)
                 result.added += 1
-            case .duplicate: result.duplicates += 1
+            case .duplicate(let id):
+                result.duplicates += 1
+                lastImportedIDs.append(id)
             case .failed: result.failed += 1
             }
         }
         if result.added > 0 { save() }
         await analyzeMissing()
         return result
+    }
+
+    /// Ids of the photos the last import added or found already there, in file order.
+    private var lastImportedIDs: [String] = []
+
+    /// Imports one picture and returns it (or the copy already in the library).
+    func importFile(_ url: URL) async -> LibraryPhoto? {
+        await importFiles([url])
+        guard let id = lastImportedIDs.first else { return nil }
+        return photos.first { $0.id == id }
     }
 
     func remove(_ photo: LibraryPhoto) {
@@ -97,14 +116,14 @@ final class PhotoLibrary: ObservableObject {
     // MARK: - Work done per file
 
     private enum Prepared: Sendable {
-        case added(LibraryPhoto), duplicate, failed
+        case added(LibraryPhoto), duplicate(String), failed
     }
 
     nonisolated private static func prepare(_ file: URL, photosFolder: URL, previewsFolder: URL,
                                             skipping known: Set<String>) -> Prepared {
         guard let data = try? Data(contentsOf: file) else { return .failed }
         let id = SHA256.hash(data: data).prefix(8).map { String(format: "%02x", $0) }.joined()
-        if known.contains(id) { return .duplicate }
+        if known.contains(id) { return .duplicate(id) }
         guard let source = CGImageSourceCreateWithData(data as CFData, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               var width = props[kCGImagePropertyPixelWidth] as? Int,
@@ -163,6 +182,19 @@ final class PhotoLibrary: ObservableObject {
     // MARK: - Storage
 
     func analysis(of photo: LibraryPhoto) -> PhotoAnalysis? { analyses[photo.id] }
+
+    /// Only the shared library (or a snapshot's) feeds the color engine; test libraries don't.
+    private func publishIndex() {
+        guard isIndexSource else { return }
+        var entries: [String: PhotoAnalysis] = [:]
+        for photo in photos { if let a = analyses[photo.id] { entries[url(of: photo).path] = a } }
+        PhotoAnalysisIndex.shared.replace(entries)
+    }
+
+    /// Set on a library that should drive the color engine (the shared one, or a snapshot's).
+    var isIndexSource = false {
+        didSet { publishIndex() }
+    }
 
     /// The analysis for a wallpaper path, when it's a library photo.
     func analysis(atPath path: String) -> PhotoAnalysis? { photo(atPath: path).flatMap { analyses[$0.id] } }

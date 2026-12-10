@@ -50,8 +50,8 @@ extension WallpaperCache {
 extension Style {
     /// Where this style's widget colors come from: its wallpaper.
     @MainActor var seed: Color {
+        if let derived = derivedColors { return derived.seed.color }
         if let path = customWallpaperPath, let seed = WallpaperCache.seed(path) { return seed }
-        if let gradient { return gradient.seedColor }
         return wallpaper.seed
     }
 }

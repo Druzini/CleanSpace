@@ -15,6 +15,16 @@ struct CardPalette {
         band.luminance > 0.55 ? Color(hex: "#1B1A17")! : .white
     }
 
+    /// Whether a built-in style's cards are dark; nil for custom styles, whose
+    /// cards follow the look and the wallpaper.
+    static func surfaceIsDark(styleID: String) -> Bool? {
+        switch styleID {
+        case "work", "minimal": false
+        case "focus", "media", "gaming": true
+        default: nil
+        }
+    }
+
     @MainActor
     static func forStyle(_ style: Style) -> CardPalette {
         switch style.id {
