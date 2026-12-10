@@ -196,6 +196,47 @@ enum StylePresets {
         }
     }
 
+    /// Each built-in style's widgets by importance, for laying them out around a photo.
+    static func plan(for id: String) -> [PlannedWidget]? {
+        func p(_ kind: WidgetKind, _ importance: WidgetImportance, _ sizes: [WidgetSize], _ config: [String: String] = [:]) -> PlannedWidget {
+            PlannedWidget(kind: kind, importance: importance, sizes: sizes, config: config)
+        }
+        switch id {
+        case "minimal":
+            return [p(.calendar, .hero, [.medium, .small], ["month": "1", "days": "1"]),
+                    p(.clock, .secondary, [.small], ["greeting": "0"]),
+                    p(.weather, .secondary, [.small]),
+                    p(.notes, .optional, [.medium, .small]),
+                    p(.nowPlaying, .optional, [.small]),
+                    p(.system, .optional, [.small])]
+        case "focus":
+            return [p(.pomodoro, .hero, [.large, .medium]),
+                    p(.todo, .secondary, [.tall, .medium], ["title": "Today"]),
+                    p(.calendar, .secondary, [.tall, .medium, .small], ["days": "1"]),
+                    p(.notes, .optional, [.small])]
+        case "media":
+            return [p(.nowPlaying, .hero, [.large, .medium]),
+                    p(.recents, .secondary, [.large, .medium, .tall]),
+                    p(.clock, .optional, [.small], ["greeting": "0"]),
+                    p(.weather, .optional, [.small])]
+        case "gaming":
+            return [p(.games, .hero, [.wide, .large, .medium]),
+                    p(.system, .secondary, [.tall, .small]),
+                    p(.clock, .optional, [.small], ["greeting": "0", "seconds": "1"])]
+        case "work":
+            return [p(.mail, .hero, [.large, .medium]),
+                    p(.calendar, .secondary, [.medium, .small]),
+                    p(.tasks, .secondary, [.tall, .medium]),
+                    p(.drive, .secondary, [.tall, .medium]),
+                    p(.clock, .optional, [.small]),
+                    p(.weather, .optional, [.small]),
+                    p(.notes, .optional, [.small]),
+                    p(.system, .optional, [.small])]
+        default:
+            return nil
+        }
+    }
+
     /// Default widgets placed row by row from the top-left, anchored where they land.
     /// Work is Google-first: mail, the day, tasks and files before the rest.
     static let workKinds: [WidgetKind] = [.mail, .calendar, .tasks, .drive, .clock, .weather, .notes, .system]

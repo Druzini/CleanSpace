@@ -183,7 +183,10 @@ private struct StyleEditor: View {
                 .pickerStyle(.segmented)
                 Toggle("Hide the menu bar (shows when you point at the top)", isOn: $style.hideMenuBar)
                 if style.id == styles.activeID {
-                    Button("Reset Widgets to This Style's Default") { home.resetToPreset() }
+                    HStack {
+                        Button("Reset Widgets to This Style's Default") { home.resetToPreset() }
+                        Button("Arrange Around the Wallpaper") { home.arrangeAroundWallpaper() }
+                    }
                 }
             }
 

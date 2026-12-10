@@ -26,6 +26,8 @@ enum SnapshotTool {
         var photos: URL? = nil
         /// With --photos: also render every photo as a full screen (slow).
         var colorSheet = false
+        /// With --photos: lay each style's widgets out around every photo (slow).
+        var layoutSheet = false
     }
 
     static func run(_ args: [String]) -> Int32 {
@@ -624,6 +626,39 @@ enum SnapshotTool {
             }
         }
 
+        // Layout engine review: each style's widget plan arranged around every photo,
+        // busy parts of the photo tinted red, the subject outlined.
+        if options.layoutSheet {
+            let size = options.sizes[0]
+            for styleID in options.styles ?? ["minimal", "work"] {
+                var shots: [(String, NSBitmapImageRep)] = []
+                state.applyStyle(styleID, animated: false)
+                state.home.updateScreen(size)
+                for photo in library.photos {
+                    let photoPath = library.url(of: photo).path
+                    state.styles.update(styleID) { $0.customWallpaperPath = photoPath; $0.gradient = nil }
+                    state.home.arrangeStylePlan()
+                    let style = state.styles.active
+                    _ = DecodedPhotos.shared.decodeNow(photoPath, maxPixel: Int(max(size.width, size.height) * DecodedPhotos.shared.scale))
+                    let busy = state.home.busyMap(for: style)
+                    let metrics = HomeGridMetrics(size: size, style: style)
+                    let scene = ZStack(alignment: .topLeading) {
+                        SnapshotScene(style: style, size: size)
+                        BusyOverlay(busy: busy, metrics: metrics).allowsHitTesting(false)
+                    }.injecting(state)
+                    guard let rep = render(scene, size: size, wait: 0.8) else { continue }
+                    let covered = state.home.widgets.filter { busy.cost(of: $0.rect).max >= BusyMap.subject }
+                    let kinds = state.home.widgets.map { "\($0.kind.rawValue)" }.joined(separator: " ")
+                    shots.append(("\(photo.photographer ?? "")  ·  \(state.home.widgets.count) widgets\(covered.isEmpty ? "" : "  ⚠️ covers subject")", rep))
+                    print("   \(styleID)  \(photo.photographer ?? "")  \(kinds)\(covered.isEmpty ? "" : "  ⚠️ covers subject: " + covered.map(\.kind.rawValue).joined(separator: ","))")
+                }
+                if let sheet = contactSheet(shots) {
+                    write(sheet, to: options.out.appendingPathComponent("layout-\(styleID).png"))
+                    print("✓ layout-\(styleID) (\(shots.count) screens)")
+                }
+            }
+        }
+
         var path: String? = nil
         let gallery = PhotoGallery(selectedPath: Binding(get: { path }, set: { path = $0 }), library: library, columns: 6)
             .padding(24)
@@ -766,12 +801,35 @@ enum SnapshotTool {
             case "--from-user": o.fromUser = true
             case "--picker": o.picker = true
             case "--colors": o.colorSheet = true
+            case "--layout": o.layoutSheet = true
             case "--photos": guard let v = value() else { return nil }; o.photos = URL(fileURLWithPath: v, isDirectory: true)
             default: return nil
             }
             i += 1
         }
         return o
+    }
+}
+
+/// Busy cells tinted red (stronger = busier), subject cells outlined.
+private struct BusyOverlay: View {
+    let busy: BusyMap
+    let metrics: HomeGridMetrics
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<(busy.columns * busy.rows), id: \.self) { i in
+                let c = busy.cost[i]
+                let f = metrics.frame(CellRect(col: i % busy.columns, row: i / busy.columns, w: 1, h: 1))
+                if c >= 0.45 {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.red.opacity(c >= BusyMap.subject ? 0.28 : (c - 0.4) * 0.4))
+                        .overlay { if c >= BusyMap.subject { RoundedRectangle(cornerRadius: 6).strokeBorder(.red, lineWidth: 2) } }
+                        .frame(width: f.width, height: f.height)
+                        .offset(x: f.minX, y: f.minY)
+                }
+            }
+        }
     }
 }
 

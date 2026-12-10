@@ -431,6 +431,31 @@ final class HomeStore: ObservableObject {
         return StylePresets.layout(for: styleID, columns: grid.columns, rows: grid.rows)
     }
 
+    /// How busy the style's wallpaper is behind each cell of its grid (all calm
+    /// for gradients, built-in scenes and photos not analysed yet).
+    func busyMap(for style: Style) -> BusyMap {
+        let size = screenSize ?? previewScreen
+        let metrics = HomeGridMetrics(size: size, style: style)
+        if let path = style.customWallpaperPath, let a = PhotoAnalysisIndex.shared.analysis(atPath: path), let aspect = a.aspect {
+            return .from(a, photoAspect: aspect, screen: size, metrics: metrics)
+        }
+        return .empty(columns: metrics.columns, rows: metrics.rows)
+    }
+
+    /// Moves the current widgets into the wallpaper's quiet areas (same widgets,
+    /// same settings; sizes may shrink to fit).
+    func arrangeAroundWallpaper() {
+        guard let style = styleLookup(activeStyleID) else { return }
+        widgets = SmartLayout.arrange(SmartLayout.plan(from: widgets), busy: busyMap(for: style))
+    }
+
+    /// The style's own widget set, laid out fresh around its wallpaper.
+    func arrangeStylePlan() {
+        guard let style = styleLookup(activeStyleID) else { return }
+        let plan = StylePresets.plan(for: activeStyleID) ?? SmartLayout.plan(from: widgets)
+        widgets = SmartLayout.arrange(plan, busy: busyMap(for: style))
+    }
+
     /// The style's layout as last stored (no re-resolving), for pages kept in the background.
     func storedLayout(for styleID: String) -> [WidgetInstance] {
         styleID == activeStyleID ? widgets : (layouts[styleID] ?? layout(for: styleID))

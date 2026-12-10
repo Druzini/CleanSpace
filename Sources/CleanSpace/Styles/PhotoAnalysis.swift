@@ -9,7 +9,7 @@ import Vision
 /// whole photo (0…1, origin top-left), so it holds for any screen.
 struct PhotoAnalysis: Codable, Hashable {
     /// Bump when the analysis changes, so stored results are redone.
-    static let currentVersion = 1
+    static let currentVersion = 2
     static let columns = 16
     static let rows = 10
 
@@ -30,6 +30,8 @@ struct PhotoAnalysis: Codable, Hashable {
     /// The main subjects Vision found, as rects in photo coordinates (top-left origin).
     var subjects: [CGRect]
     var mood: [Mood]
+    /// Width ÷ height of the upright photo (needed to know how it's cropped on a screen).
+    var aspect: Double? = nil
 
     enum Mood: String, Codable, CaseIterable {
         case bright, dark, warm, cool, vivid, muted, calm, busy
@@ -104,7 +106,8 @@ enum PhotoAnalyzer {
 
         return PhotoAnalysis(luminance: luminance, topLuminance: top / Double(topRows * w),
                              palette: palette(pixels, count: w * h), colorfulness: colorfulness, warmth: warmthValue,
-                             interest: interest, subjects: subjects, mood: mood)
+                             interest: interest, subjects: subjects, mood: mood,
+                             aspect: Double(image.width) / Double(max(1, image.height)))
     }
 
     // MARK: - Pieces

@@ -439,8 +439,15 @@ private struct EditBar: View {
     var body: some View {
         HStack(spacing: 12) {
             Button { home.showingGallery = true } label: { Label("Add Widget", systemImage: "plus") }
+            Button { withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { home.arrangeAroundWallpaper() } } label: {
+                Label("Arrange", systemImage: "wand.and.stars")
+            }
+            .help("Move the widgets to the quiet parts of the wallpaper")
             Menu("Reset") {
                 Button("Default Layout") { home.resetLayout(kinds: HomeStore.defaultKinds) }
+                Button("This Style's Widgets, Around the Wallpaper") {
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { home.arrangeStylePlan() }
+                }
                 Button("Remove All Widgets", role: .destructive) { home.widgets = [] }
             }
             .fixedSize()
