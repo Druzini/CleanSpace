@@ -20,6 +20,8 @@ enum SnapshotTool {
         var sizes: [CGSize] = [CGSize(width: 1440, height: 900), CGSize(width: 1728, height: 1117), CGSize(width: 2560, height: 1440)]
         var fromUser = false
         var picker = false
+        /// Render the home screens in edit mode (handles, dots).
+        var editing = false
         var wait: TimeInterval = 1.5
         /// A folder of photos: imports them into a throwaway library and renders
         /// the gallery plus a home screen on the first photo.
@@ -54,6 +56,7 @@ enum SnapshotTool {
                     print("unknown style: \(id)"); failures += 1; continue
                 }
                 state.applyStyle(id, animated: false)
+                state.home.isEditing = options.editing
                 let style = state.styles.active
                 let scene = SnapshotScene(style: style, size: size).injecting(state)
                 guard let rep = render(scene, size: size, wait: options.wait) else {
@@ -807,6 +810,7 @@ enum SnapshotTool {
             case "--wait": guard let v = value(), let t = Double(v) else { return nil }; o.wait = t
             case "--from-user": o.fromUser = true
             case "--picker": o.picker = true
+            case "--editing": o.editing = true
             case "--colors": o.colorSheet = true
             case "--layout": o.layoutSheet = true
             case "--photos": guard let v = value() else { return nil }; o.photos = URL(fileURLWithPath: v, isDirectory: true)

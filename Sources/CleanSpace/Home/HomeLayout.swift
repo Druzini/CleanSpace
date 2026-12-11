@@ -717,6 +717,52 @@ final class HomeStore: ObservableObject {
         return true
     }
 
+    // MARK: Live editing (stretch and drag, neighbours make room)
+
+    /// The layout when the current drag began; every step is resolved from it.
+    private var editStart: [WidgetInstance]?
+    private var editID: UUID?
+    /// The layout before the last finished drag, for ⌘Z.
+    private var undoSnapshot: [WidgetInstance]?
+
+    func beginEdit(_ id: UUID) {
+        editStart = widgets
+        editID = id
+    }
+
+    /// Puts the dragged widget at `target`, pushing neighbours. False (and the last
+    /// good layout stays) when it's smaller than the minimum or nothing fits.
+    @discardableResult
+    func updateEdit(to target: CellRect) -> Bool {
+        guard let start = editStart, let id = editID,
+              target.w >= WidgetSize.minimum.w, target.h >= WidgetSize.minimum.h,
+              let result = LayoutPush.resolve(start, moving: id, to: target, columns: columns, rows: rows)
+        else { return false }
+        if result != widgets { widgets = result }
+        return true
+    }
+
+    /// Finishes the drag: anchors follow the new places, and the layout is now the user's.
+    func endEdit() {
+        guard let start = editStart else { return }
+        editStart = nil
+        editID = nil
+        guard widgets != start else { return }
+        undoSnapshot = start
+        var settled = widgets
+        for i in settled.indices { settled[i].reanchor(columns: columns, rows: rows) }
+        widgets = settled
+        markManual()
+    }
+
+    /// Puts back the layout from before the last drag.
+    func undoLastEdit() {
+        guard let snapshot = undoSnapshot else { return }
+        undoSnapshot = nil
+        widgets = snapshot
+        markManual()
+    }
+
     /// Resizes in place, or moves to the first spot with room.
     @discardableResult
     func resize(_ id: UUID, to size: WidgetSize) -> Bool {
