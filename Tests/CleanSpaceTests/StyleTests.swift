@@ -291,3 +291,13 @@ struct StyleTransitionTests {
         #expect(store.shownID == "media" && store.transition == .none)
     }
 }
+
+@MainActor
+struct StyleEditorAccessTests {
+    @Test func pencilOpensTheActiveStyleInTheEditor() {
+        let router = SettingsRouter()
+        router.openStyle("minimal")
+        #expect(router.pane == .styles)
+        #expect(router.styleID == "minimal")
+    }
+}

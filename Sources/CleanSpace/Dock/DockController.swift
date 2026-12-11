@@ -266,10 +266,14 @@ struct DockView: View {
     var body: some View {
         let style = styles.active
         Group {
-            switch style.dockShape {
-            case .edge, .autoHide: EdgeBar(style: style)
-            case .taskbar: TaskbarBar(style: style)
-            case .floating: FloatingBar(style: style)
+            // The pencil: a circle of its own, right beside the bar, in every shape.
+            HStack(alignment: .center, spacing: 10) {
+                switch style.dockShape {
+                case .edge, .autoHide: EdgeBar(style: style)
+                case .taskbar: TaskbarBar(style: style)
+                case .floating: FloatingBar(style: style)
+                }
+                PencilCircle(style: style, diameter: style.dockShape == .taskbar ? 42 : 48)
             }
         }
         .padding(.top, DockLayout.headroom(style.dockShape, iconSize: dock.iconSize, magnify: dock.magnify))
@@ -668,6 +672,36 @@ private struct StylesButton: View {
     var body: some View {
         DockActionButton(symbol: styles.active.symbol, colors: [styles.active.accent.opacity(0.9), .orange],
                          size: size, magnify: magnify, help: "Styles") { state.openStylePicker() }
+    }
+}
+
+/// Edit Style: opens Settings straight on the current style's editor.
+private struct PencilButton: View {
+    let size: CGFloat
+    @EnvironmentObject private var state: AppState
+    @State private var hovering = false
+
+    var body: some View {
+        Image(systemName: "pencil")
+            .font(.system(size: size * 0.62, weight: .semibold))
+            .foregroundStyle(.primary.opacity(hovering ? 1 : 0.8))
+            .frame(width: size, height: size)
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .onTapGesture { state.openStyleEditor() }
+            .help("Edit Style")
+    }
+}
+
+/// The floating Dock's pencil: a circle of its own, in the Dock's material, beside the bar.
+private struct PencilCircle: View {
+    let style: Style
+    let diameter: CGFloat
+
+    var body: some View {
+        PencilButton(size: diameter * 0.5)
+            .frame(width: diameter, height: diameter)
+            .background(DockSurface(style: style, shape: Circle()))
     }
 }
 

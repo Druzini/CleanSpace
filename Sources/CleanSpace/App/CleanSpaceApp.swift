@@ -60,6 +60,12 @@ final class AppState: ObservableObject {
     var openSettings: () -> Void = {}
     var runSetup: () -> Void = {}
     var openStylePicker: () -> Void = {}
+
+    /// The pencil beside the Dock: Settings, straight into the current style's editor.
+    func openStyleEditor() {
+        SettingsRouter.shared.openStyle(styles.activeID)
+        openSettings()
+    }
     var openCommandBar: () -> Void = {}
 
     /// Off for tools like `--snapshot` that must never change the Mac's settings.

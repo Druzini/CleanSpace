@@ -7,9 +7,11 @@ struct StylesSettings: View {
     @EnvironmentObject private var home: HomeStore
     @EnvironmentObject private var state: AppState
     @State private var selection: String?
+    @State private var path: [String] = []
+    @ObservedObject private var router = SettingsRouter.shared
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Form {
                 SettingsPaneHeader(pane: .styles)
                 Section {
@@ -56,6 +58,8 @@ struct StylesSettings: View {
                         }
                 }
             }
+        .onAppear(perform: openRequestedStyle)
+        .onChange(of: router.styleID) { _, _ in openRequestedStyle() }
         }
     }
 
@@ -63,6 +67,13 @@ struct StylesSettings: View {
         guard let source = selection, let newID = styles.duplicate(source) else { return }
         home.copyLayout(from: source, to: newID)
         selection = newID
+    }
+
+    /// Opens the style the pencil (or anything else) asked for.
+    private func openRequestedStyle() {
+        guard let id = router.styleID else { return }
+        router.styleID = nil
+        path = [id]
     }
 
     private func deleteSelected() {
