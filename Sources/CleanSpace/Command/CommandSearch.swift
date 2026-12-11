@@ -199,7 +199,7 @@ enum CommandSearch {
 
     private static func styleItem(_ style: Style) -> CommandItem {
         CommandItem(id: "style:\(style.id)", title: "Switch to \(style.name)", subtitle: style.tagline,
-                    icon: .symbol(style.symbol, accentHex: style.accentHex), action: .applyStyle(style.id))
+                    icon: .symbol(style.symbol, accentHex: style.accent.hexString), action: .applyStyle(style.id))
     }
 
     private static func builtinItem(_ command: BuiltinCommand) -> CommandItem {

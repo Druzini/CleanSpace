@@ -7,35 +7,79 @@ struct HomeScreenView: View {
     @EnvironmentObject private var styles: StyleStore
     @EnvironmentObject private var home: HomeStore
     @EnvironmentObject private var state: AppState
+    /// Styles whose page of widgets is built. Pages stay alive when hidden, so a
+    /// style switch only reveals a page instead of building every widget again.
+    @State private var livePages: Set<String> = []
+    /// The dark beat of the "lights down" transition.
+    @State private var lightsDown = 0.0
+    /// Measured width of the headline, to keep it on screen when it moves off centre.
+    @State private var headlineWidth: CGFloat = 0
+
+    /// How far the headline moves from the screen's centre to sit over the photo's
+    /// open light, keeping it at least 40 pt from both edges.
+    private func headlineShift(for style: Style, width: CGFloat) -> CGFloat {
+        guard let center = home.headlineCenter(for: style) else { return 0 }
+        let limit = max(0, width / 2 - 40 - headlineWidth / 2)
+        return min(limit, max(-limit, center - width / 2))
+    }
 
     var body: some View {
-        let style = styles.active
+        // The style on screen: the active one, or the one the picker is previewing.
+        let style = styles.shown
+        let transition = styles.transition
+        let shownIndex = styles.styles.firstIndex { $0.id == style.id } ?? 0
+        let wallpaperKey = "\(style.id)|\(style.wallpaper.rawValue)|\(style.customWallpaperPath ?? "")|\(style.gradient?.hashValue ?? 0)|\(style.dim)"
         GeometryReader { geo in
             let metrics = HomeGridMetrics(size: geo.size, style: style)
             ZStack(alignment: .topLeading) {
-                WallpaperView(style: style)
-                    .frame(width: geo.size.width, height: geo.size.height)
-                    .id("\(style.id)|\(style.wallpaper.rawValue)|\(style.customWallpaperPath ?? "")|\(style.dim)")
-                    .transition(.opacity)
+                ZStack {
+                    WallpaperView(style: style)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                        .id(wallpaperKey)
+                        .transition(transition.wallpaperTransition)
+                }
+                .animation(transition.wallpaperAnimation, value: wallpaperKey)
                     .contentShape(Rectangle())
                     .onTapGesture { if home.isEditing { home.showingGallery = false } }
                     .contextMenu { desktopMenu }
+                    // Draw every style's scene now, so switching later only swaps a picture.
+                    .task(id: "\(Int(geo.size.width))x\(Int(geo.size.height))") { BakedWallpapers.shared.prepareAll(for: geo.size) }
 
                 if isPrimaryDisplay {
-                    if style.headline != .none {
-                        HeadlineView(style: style)
-                            .frame(width: geo.size.width)
-                            .offset(y: metrics.headlineTop)
-                            .allowsHitTesting(false)
-                            .transition(.opacity)
-                            .id("headline-\(style.id)")
+                    ZStack(alignment: .topLeading) {
+                        if style.headline != .none {
+                            HeadlineView(style: style)
+                                .fixedSize()
+                                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headlineWidth = $0 }
+                                .frame(width: geo.size.width)
+                                .offset(x: headlineShift(for: style, width: geo.size.width), y: metrics.headlineTop)
+                                .allowsHitTesting(false)
+                                .transition(.opacity)
+                                .id("headline-\(style.id)")
+                        }
                     }
+                    .animation(transition.wallpaperAnimation, value: style.id)
 
                     if home.isEditing { GridDots(metrics: metrics) }
 
-                    ForEach(home.widgets) { widget in
-                        WidgetContainer(widget: widget, metrics: metrics)
-                            .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    ForEach(Array(styles.styles.enumerated()).filter { livePages.contains($0.element.id) || $0.element.id == style.id },
+                            id: \.element.id) { index, page in
+                        let active = page.id == style.id
+                        // Only the real active style's page holds the live, editable widgets.
+                        let isCurrent = page.id == styles.activeID
+                        let pageMetrics = active ? metrics : HomeGridMetrics(size: geo.size, style: page)
+                        StylePage(style: page, widgets: isCurrent ? home.widgets : home.storedLayout(for: page.id),
+                                  metrics: pageMetrics, isEditing: isCurrent && active && home.isEditing, home: home)
+                            .equatable()
+                            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
+                        .opacity(active ? 1 : 0)
+                        .scaleEffect(active ? 1 : StyleTransition.hiddenScale(of: page))
+                        .offset(x: active ? 0 : StyleTransition.hiddenOffset(of: page, side: index < shownIndex ? -1 : 1,
+                                                                             width: geo.size.width))
+                        .allowsHitTesting(active)
+                        .accessibilityHidden(!active)
+                        // Only the page's fade and move animate: an animated data change would rebuild every widget.
+                        .animation(transition.pageAnimation(arriving: active), value: active)
                     }
 
                     if home.isEditing {
@@ -49,20 +93,47 @@ struct HomeScreenView: View {
                     }
                 }
             }
-            .onAppear { home.updateScreen(geo.size) }
-            .onChange(of: geo.size) { _, size in home.updateScreen(size) }
+            .overlay {
+                Color.black.opacity(lightsDown).allowsHitTesting(false)
+            }
+            .onChange(of: style.id) {
+                guard styles.transition == .throughBlack else { return }
+                withAnimation(.easeIn(duration: 0.16)) { lightsDown = 0.92 }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                    withAnimation(.easeOut(duration: 0.42)) { lightsDown = 0 }
+                }
+            }
+            .onAppear { if isPrimaryDisplay { home.updateScreen(geo.size) } }
+            // Build the other styles' pages once things have settled after launch.
+            .task(id: isPrimaryDisplay) {
+                guard isPrimaryDisplay else { return }
+                try? await Task.sleep(for: .seconds(4))
+                let ids = styles.styles.map(\.id)
+                home.storePresetLayouts(for: ids)
+                livePages = Set(ids)
+            }
+            .onChange(of: styles.activeID) { _, id in livePages.insert(id) }
+            .onChange(of: geo.size) { _, size in if isPrimaryDisplay { home.updateScreen(size) } }
             // Editing the style (headline, menu bar, Dock shape) changes the grid zone.
             .onChange(of: [metrics.columns, metrics.rows]) { _, grid in
-                if HomeGridMetrics.isUsable(geo.size) { home.updateGrid(columns: grid[0], rows: grid[1]) }
+                if isPrimaryDisplay, HomeGridMetrics.isUsable(geo.size) { home.updateGrid(columns: grid[0], rows: grid[1]) }
             }
         }
         .ignoresSafeArea()
-        .fontDesign(style.font.design)
-        .tint(style.accent)
         .onExitCommand { home.isEditing = false; home.showingGallery = false }
+        .background {
+            // ⌘Z undoes the last stretch or drag while editing.
+            if home.isEditing {
+                Button("Undo") { withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { home.undoLastEdit() } }
+                    .keyboardShortcut("z", modifiers: .command)
+                    .hidden()
+            }
+        }
     }
 
     @ViewBuilder private var desktopMenu: some View {
+        EditWidgetsButton()
+        Divider()
         Menu("Style") {
             ForEach(styles.styles) { s in
                 Button { state.applyStyle(s.id) } label: {
@@ -72,7 +143,6 @@ struct HomeScreenView: View {
         }
         Divider()
         Button("Add Widget…") { home.isEditing = true; home.showingGallery = true }
-        Button(home.isEditing ? "Done Editing" : "Edit Home Screen") { home.isEditing.toggle() }
         Divider()
         Button("All Apps") { state.openDrawer() }
         Button("Change Wallpaper…") {
@@ -82,34 +152,84 @@ struct HomeScreenView: View {
     }
 }
 
+// MARK: - A style's page of widgets
+
+/// One style's widgets. Equatable, so a style switch only redraws the pages
+/// whose inputs changed (the one leaving and the one arriving).
+private struct StylePage: View, Equatable {
+    let style: Style
+    let widgets: [WidgetInstance]
+    let metrics: HomeGridMetrics
+    let isEditing: Bool
+    let home: HomeStore
+
+    nonisolated static func == (a: StylePage, b: StylePage) -> Bool {
+        a.style == b.style && a.widgets == b.widgets && a.metrics == b.metrics && a.isEditing == b.isEditing
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(widgets) { widget in
+                WidgetContainer(widget: widget, metrics: metrics, style: style, isEditing: isEditing, home: home)
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
+            }
+        }
+        // The page's own style, so switching styles leaves hidden pages untouched.
+        .fontDesign(style.font.design)
+        .tint(style.accent)
+    }
+}
+
 // MARK: - Widget container (placement, drag, edit chrome)
 
 private struct WidgetContainer: View {
     let widget: WidgetInstance
     let metrics: HomeGridMetrics
+    let style: Style
+    let isEditing: Bool
+    /// Not observed: the page passes what changes (widget, editing), so a layout
+    /// change elsewhere doesn't redraw every widget on every page.
+    let home: HomeStore
 
-    @EnvironmentObject private var home: HomeStore
     @State private var drag: CGSize = .zero
     @State private var showConfig = false
+    /// Where the widget was when the current drag or stretch began.
+    @State private var startRect: CellRect?
 
     var body: some View {
         let frame = metrics.frame(widget.rect)
-        WidgetCard(widget: widget, size: frame.size) {
+        // While dragging, the card follows the pointer exactly; its cell (and the
+        // neighbours) move underneath it.
+        let follow: CGSize = {
+            guard let start = startRect, drag != .zero else { return .zero }
+            let moved = metrics.frame(start)
+            return CGSize(width: drag.width - (frame.minX - moved.minX), height: drag.height - (frame.minY - moved.minY))
+        }()
+        StyledWidgetCard(widget: widget, size: frame.size, style: style) {
             WidgetContent(widget: widget)
         }
-        .overlay { if home.isEditing { editOverlay } }
+        .environment(\.isEditingWidgets, isEditing)
+        .onChange(of: isEditing) { drag = .zero; startRect = nil }
+        .overlay { if isEditing { editOverlay } }
+        .onAppear { StyleTiming.appeared += 1 }
         .scaleEffect(drag == .zero ? 1 : 1.03)
         .shadow(color: .black.opacity(drag == .zero ? 0 : 0.3), radius: 16, y: 8)
-        .offset(x: frame.minX + drag.width, y: frame.minY + drag.height)
-        .zIndex(drag == .zero ? 0 : 1)
+        .offset(x: frame.minX + follow.width, y: frame.minY + follow.height)
+        .zIndex(startRect == nil ? 0 : 1)
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: widget.rect)
         .popover(isPresented: $showConfig, arrowEdge: .trailing) {
             WidgetConfigView(widget: widget)
         }
+        // A long press anywhere on a widget starts editing, like the iPhone.
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+            guard !isEditing else { return }
+            withAnimation(.easeOut(duration: 0.2)) { home.isEditing = true }
+        })
         .contextMenu {
-            Button("Edit Widget…") { showConfig = true }
+            EditWidgetsButton()
+            Divider()
+            Button("Widget Settings…") { showConfig = true }
             Menu("Size") { sizeButtons }
-            Button(home.isEditing ? "Done Editing" : "Edit Home Screen") { home.isEditing.toggle() }
             Divider()
             Button("Remove Widget", role: .destructive) { home.remove(widget.id) }
         }
@@ -121,23 +241,35 @@ private struct WidgetContainer: View {
             Color.white.opacity(0.001)
                 .contentShape(Rectangle())
                 .gesture(DragGesture()
-                    .onChanged { drag = $0.translation }
-                    .onEnded { value in
+                    .onChanged { value in
+                        let start = begin()
+                        drag = value.translation
                         let dc = Int((value.translation.width / HomeGridMetrics.stride).rounded())
                         let dr = Int((value.translation.height / HomeGridMetrics.stride).rounded())
-                        home.move(widget.id, col: widget.col + dc, row: widget.row + dr)
-                        drag = .zero
-                    })
+                        let col = min(max(0, start.col + dc), home.columns - start.w)
+                        let row = min(max(0, start.row + dr), home.rows - start.h)
+                        step(to: CellRect(col: col, row: row, w: start.w, h: start.h))
+                    }
+                    .onEnded { _ in finish() })
             RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .strokeBorder(Color.accentColor.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
                 .allowsHitTesting(false)
+
+            ForEach(Corner.allCases, id: \.self) { corner in
+                StretchHandle()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner.alignment)
+                    .offset(x: corner.right ? 7 : -7, y: corner.bottom ? 7 : -7)
+                    .gesture(DragGesture(coordinateSpace: .global)
+                        .onChanged { value in stretch(corner, by: value.translation) }
+                        .onEnded { _ in finish() })
+            }
 
             Button { home.remove(widget.id) } label: {
                 Image(systemName: "minus.circle.fill").font(.title2)
                     .symbolRenderingMode(.palette).foregroundStyle(.white, .red)
             }
             .buttonStyle(.plain)
-            .offset(x: -8, y: -8)
+            .offset(x: 10, y: -8)
 
             HStack(spacing: 6) {
                 Menu { sizeButtons } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
@@ -148,14 +280,67 @@ private struct WidgetContainer: View {
             .padding(6)
             .background(.regularMaterial, in: Capsule())
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .offset(x: 8, y: -12)
+            .offset(x: -14, y: -12)
+        }
+    }
+
+    // MARK: Drag and stretch
+
+    enum Corner: CaseIterable {
+        case topLeft, topRight, bottomLeft, bottomRight
+        var right: Bool { self == .topRight || self == .bottomRight }
+        var bottom: Bool { self == .bottomLeft || self == .bottomRight }
+        var alignment: Alignment {
+            switch self {
+            case .topLeft: .topLeading
+            case .topRight: .topTrailing
+            case .bottomLeft: .bottomLeading
+            case .bottomRight: .bottomTrailing
+            }
+        }
+    }
+
+    /// Starts an edit session on the first change of a gesture.
+    private func begin() -> CellRect {
+        // A gesture cancelled mid-way (Esc, Done) leaves startRect behind; the store
+        // has closed that session, so this drag starts a new one.
+        if let start = startRect, home.editingWidget == widget.id { return start }
+        startRect = widget.rect
+        home.beginEdit(widget.id)
+        return widget.rect
+    }
+
+    private func step(to target: CellRect) {
+        guard target != widget.rect else { return }
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { _ = home.updateEdit(to: target) }
+    }
+
+    /// Moves one corner by whole cells; the opposite corner stays put.
+    private func stretch(_ corner: Corner, by t: CGSize) {
+        let start = begin()
+        let min = WidgetSize.minimum
+        let dc = Int((t.width / HomeGridMetrics.stride).rounded())
+        let dr = Int((t.height / HomeGridMetrics.stride).rounded())
+        var left = start.col, right = start.col + start.w, top = start.row, bottom = start.row + start.h
+        if corner.right { right = Swift.min(home.columns, Swift.max(left + min.w, right + dc)) }
+        else { left = Swift.max(0, Swift.min(right - min.w, left + dc)) }
+        if corner.bottom { bottom = Swift.min(home.rows, Swift.max(top + min.h, bottom + dr)) }
+        else { top = Swift.max(0, Swift.min(bottom - min.h, top + dr)) }
+        step(to: CellRect(col: left, row: top, w: right - left, h: bottom - top))
+    }
+
+    private func finish() {
+        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+            drag = .zero
+            startRect = nil
+            home.endEdit()
         }
     }
 
     @ViewBuilder private var sizeButtons: some View {
         ForEach(widget.kind.sizes, id: \.self) { size in
             Button {
-                home.resize(widget.id, to: size)
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { home.setSize(widget.id, to: size) }
             } label: {
                 if size == widget.size { Label(size.name, systemImage: "checkmark") } else { Text(size.name) }
             }
@@ -163,18 +348,46 @@ private struct WidgetContainer: View {
     }
 }
 
+/// A round grip on a widget's corner for stretching it.
+private struct StretchHandle: View {
+    @State private var hovering = false
+    var body: some View {
+        Circle()
+            .fill(.white)
+            .overlay(Circle().strokeBorder(Color.accentColor, lineWidth: 2))
+            .frame(width: 14, height: 14)
+            .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
+            .scaleEffect(hovering ? 1.3 : 1)
+            .animation(.easeOut(duration: 0.12), value: hovering)
+            .contentShape(Circle().inset(by: -6))
+            .onHover { hovering = $0 }
+    }
+}
+
 /// The widget surface, drawn in the active style's look, with an optional tint.
+/// A card in the active style (previews, snapshots). The home screen uses
+/// `StyledWidgetCard` with its page's style so cards don't follow every style change.
 struct WidgetCard<Content: View>: View {
+    let widget: WidgetInstance
+    let size: CGSize
+    @ViewBuilder var content: Content
+    @EnvironmentObject private var styles: StyleStore
+
+    var body: some View {
+        StyledWidgetCard(widget: widget, size: size, style: styles.active) { content }
+    }
+}
+
+struct StyledWidgetCard<Content: View>: View {
     let widget: WidgetInstance
     /// The card's exact size. Content is laid out inside it and clipped, so a
     /// widget can never spill over its neighbours or off the screen.
     let size: CGSize
+    let style: Style
     @ViewBuilder var content: Content
-    @EnvironmentObject private var styles: StyleStore
     @State private var backdrop: WidgetBackdrop?
 
     var body: some View {
-        let style = styles.active
         let tokens = LookTokens(style: style)
         let shape = RoundedRectangle(cornerRadius: style.look == .neon ? 22 : 28, style: .continuous)
         let plain = widget.bool("plain", false)
@@ -186,11 +399,11 @@ struct WidgetCard<Content: View>: View {
         // Widgets drawn like their app's own widget skip the shared band.
         let native = widget.kind.nativeLook
         let showBand = !native && widget.bool("band", true)
-        let bandHeight: CGFloat = showBand ? (widget.size.h >= 4 ? 60 : 46) : 0
+        let bandHeight: CGFloat = showBand ? (widget.size.design.h >= 4 ? 60 : 46) : 0
         // A picture behind the card always carries white text.
         let scheme: ColorScheme = shown != nil || palette.isDark ? .dark : .light
         let m3 = native ? GoogleSurface.scheme(seed: tint ?? style.seed, dark: scheme == .dark)
-                        : Self.scheme(band: bandColor, body: palette.body(bandColor), dark: scheme == .dark)
+                        : WidgetCard<EmptyView>.scheme(band: bandColor, body: palette.body(bandColor), dark: scheme == .dark)
         let bodyFill = native ? m3.surfaceContainer : palette.body(bandColor)
         let theme = WidgetTheme(look: style.look, hue: m3.primary, isLight: scheme == .light,
                                 font: style.font.design, hasBackdrop: shown != nil, m3: m3)
@@ -367,14 +580,39 @@ private struct GridDots: View {
     }
 }
 
+/// The way into (and out of) widget editing, first in both right-click menus.
+private struct EditWidgetsButton: View {
+    @EnvironmentObject private var home: HomeStore
+
+    var body: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) { home.isEditing.toggle() }
+            if !home.isEditing { home.showingGallery = false }
+        } label: {
+            if home.isEditing {
+                Label("Done Editing", systemImage: "checkmark")
+            } else {
+                Label("Edit Widgets", systemImage: "arrow.up.left.and.arrow.down.right")
+            }
+        }
+    }
+}
+
 private struct EditBar: View {
     @EnvironmentObject private var home: HomeStore
 
     var body: some View {
         HStack(spacing: 12) {
             Button { home.showingGallery = true } label: { Label("Add Widget", systemImage: "plus") }
+            Button { withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { home.arrangeAroundWallpaper() } } label: {
+                Label("Arrange", systemImage: "wand.and.stars")
+            }
+            .help("Move the widgets to the quiet parts of the wallpaper")
             Menu("Reset") {
                 Button("Default Layout") { home.resetLayout(kinds: HomeStore.defaultKinds) }
+                Button("This Style's Widgets, Around the Wallpaper") {
+                    withAnimation(.spring(response: 0.45, dampingFraction: 0.85)) { home.arrangeStylePlan() }
+                }
                 Button("Remove All Widgets", role: .destructive) { home.widgets = [] }
             }
             .fixedSize()

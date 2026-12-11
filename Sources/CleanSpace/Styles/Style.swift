@@ -81,9 +81,13 @@ struct Style: Codable, Identifiable, Hashable {
     var tagline: String
     var wallpaper: BuiltInWallpaper
     var customWallpaperPath: String?
+    /// A gradient made from colors. Used when there's no photo; wins over the built-in scene.
+    var gradient: GradientWallpaper? = nil
     var dim: Double
     var look: WidgetLook
     var accentHex: String
+    /// The user picked the accent by hand. Otherwise photos and gradients choose it.
+    var manualAccent: Bool? = nil
     var font: StyleFont
     var headline: Headline
     var dockShape: DockShape
@@ -92,7 +96,13 @@ struct Style: Codable, Identifiable, Hashable {
     var blockMode: BlockMode = .hide
     var isBuiltIn = false
 
-    var accent: Color { Color(hex: accentHex) ?? .accentColor }
+    /// Colors taken from the background (nil for built-in scenes).
+    var derivedColors: DerivedColors? { ColorEngine.derive(self) }
+
+    var accent: Color {
+        if manualAccent != true, let derived = derivedColors { return derived.accent.color }
+        return Color(hex: accentHex) ?? .accentColor
+    }
     /// Text color that reads well on this style's widgets.
     var prefersLightContent: Bool { look != .light }
 }
@@ -147,7 +157,8 @@ enum StylePresets {
     static func anchoredLayout(for id: String) -> [WidgetInstance] {
         func w(_ kind: WidgetKind, _ size: WidgetSize, _ x: AxisAnchor, _ dx: Int, _ y: AxisAnchor, _ dy: Int,
                _ config: [String: String] = [:]) -> WidgetInstance {
-            WidgetInstance(kind: kind, size: size, x: x, dx, y: y, dy, config: config)
+            // Offsets are written in the old big cells (2 fine cells each).
+            WidgetInstance(kind: kind, size: size, x: x, dx * 2, y: y, dy * 2, config: config)
         }
         switch id {
         case "minimal":
@@ -183,6 +194,47 @@ enum StylePresets {
             ]
         default:
             return []
+        }
+    }
+
+    /// Each built-in style's widgets by importance, for laying them out around a photo.
+    static func plan(for id: String) -> [PlannedWidget]? {
+        func p(_ kind: WidgetKind, _ importance: WidgetImportance, _ sizes: [WidgetSize], _ config: [String: String] = [:]) -> PlannedWidget {
+            PlannedWidget(kind: kind, importance: importance, sizes: sizes, config: config)
+        }
+        switch id {
+        case "minimal":
+            return [p(.calendar, .hero, [.medium, .small], ["month": "1", "days": "1"]),
+                    p(.clock, .secondary, [.small], ["greeting": "0"]),
+                    p(.weather, .secondary, [.small]),
+                    p(.notes, .optional, [.medium, .small]),
+                    p(.nowPlaying, .optional, [.small]),
+                    p(.system, .optional, [.small])]
+        case "focus":
+            return [p(.pomodoro, .hero, [.large, .medium]),
+                    p(.todo, .secondary, [.tall, .medium], ["title": "Today"]),
+                    p(.calendar, .secondary, [.tall, .medium, .small], ["days": "1"]),
+                    p(.notes, .optional, [.small])]
+        case "media":
+            return [p(.nowPlaying, .hero, [.large, .medium]),
+                    p(.recents, .secondary, [.large, .medium, .tall]),
+                    p(.clock, .optional, [.small], ["greeting": "0"]),
+                    p(.weather, .optional, [.small])]
+        case "gaming":
+            return [p(.games, .hero, [.wide, .large, .medium]),
+                    p(.system, .secondary, [.tall, .small]),
+                    p(.clock, .optional, [.small], ["greeting": "0", "seconds": "1"])]
+        case "work":
+            return [p(.mail, .hero, [.large, .medium]),
+                    p(.calendar, .secondary, [.medium, .small]),
+                    p(.tasks, .secondary, [.tall, .medium]),
+                    p(.drive, .secondary, [.tall, .medium]),
+                    p(.clock, .optional, [.small]),
+                    p(.weather, .optional, [.small]),
+                    p(.notes, .optional, [.small]),
+                    p(.system, .optional, [.small])]
+        default:
+            return nil
         }
     }
 
@@ -243,6 +295,32 @@ final class StyleStore: ObservableObject {
 
     var active: Style { style(activeID) ?? styles[0] }
 
+    /// A style shown on the desktop without switching to it (the picker's live
+    /// preview). Nothing outside the home screen changes while previewing.
+    @Published private(set) var previewID: String?
+    /// How the home screen animates to the style now shown. Set just before it changes.
+    private(set) var transition: StyleTransition = .none
+
+    var shownID: String { previewID ?? activeID }
+    var shown: Style { previewID.flatMap(style) ?? active }
+
+    /// Shows `id` on the home screen only (nil ends the preview).
+    func preview(_ id: String?) {
+        let target = id == activeID ? nil : id
+        guard target != previewID else { return }
+        let next = target.flatMap(style) ?? active
+        transition = StyleTransition.between(shown, next)
+        previewID = target
+    }
+
+    /// Picks the animation for the coming switch to `id`. A style already shown
+    /// as a preview needs none: it's on screen.
+    func prepareTransition(to id: String, animated: Bool) {
+        guard let next = style(id) else { return }
+        transition = animated ? StyleTransition.between(shown, next) : .none
+        previewID = nil
+    }
+
     func style(_ id: String) -> Style? { styles.first { $0.id == id } }
 
     func setActive(_ id: String) {
@@ -298,5 +376,27 @@ extension Color {
         guard let c = NSColor(self).usingColorSpace(.sRGB) else { return "#FFFFFF" }
         return String(format: "#%02X%02X%02X", Int((c.redComponent * 255).rounded()),
                       Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
+    }
+}
+
+/// Remembers each style's photo and reports the styles whose photo just changed
+/// to a new one, so their home screens can be composed around it.
+struct PhotoChanges {
+    private var last: [String: String?]
+
+    init(_ styles: [Style]) {
+        last = Dictionary(styles.map { ($0.id, $0.customWallpaperPath) }, uniquingKeysWith: { a, _ in a })
+    }
+
+    mutating func changed(in styles: [Style]) -> [String] {
+        var ids: [String] = []
+        for style in styles {
+            // A style seen for the first time (new or duplicated) brings its layout with it.
+            guard let previous = last[style.id] else { last[style.id] = style.customWallpaperPath; continue }
+            guard style.customWallpaperPath != previous else { continue }
+            last[style.id] = style.customWallpaperPath
+            if style.customWallpaperPath != nil { ids.append(style.id) }
+        }
+        return ids
     }
 }

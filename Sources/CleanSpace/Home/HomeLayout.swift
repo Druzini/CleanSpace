@@ -6,11 +6,18 @@ struct WidgetSize: Codable, Hashable {
     var w: Int
     var h: Int
 
-    static let small = WidgetSize(w: 2, h: 2)
-    static let medium = WidgetSize(w: 4, h: 2)
-    static let large = WidgetSize(w: 4, h: 4)
-    static let wide = WidgetSize(w: 6, h: 2)
-    static let tall = WidgetSize(w: 2, h: 4)
+    // In grid cells of 46 pt (each old 92-pt cell is 2×2 of these).
+    static let small = WidgetSize(w: 4, h: 4)
+    static let medium = WidgetSize(w: 8, h: 4)
+    static let large = WidgetSize(w: 8, h: 8)
+    static let wide = WidgetSize(w: 12, h: 4)
+    static let tall = WidgetSize(w: 4, h: 8)
+    /// Smallest size a widget can be stretched to.
+    static let minimum = small
+
+    /// The size in the old big cells, which the widget views' designs branch on
+    /// (small = 2×2, large = 4×4…).
+    var design: WidgetSize { WidgetSize(w: max(1, w / 2), h: max(1, h / 2)) }
 
     var name: String {
         switch self {
@@ -140,9 +147,13 @@ enum AxisAnchor: String, Codable, Hashable {
         switch self {
         case .start: offset
         case .end: count - length - offset
-        case .center: (count - length) / 2 + offset
+        // Centred items sit on an even cell, so layouts made on the old big cells
+        // (doubled) land exactly where they were.
+        case .center: Self.centre(length: length, count: count) + offset
         }
     }
+
+    static func centre(length: Int, count: Int) -> Int { ((count - length) / 4) * 2 }
 
     /// The anchor nearest to an item, by which third of the axis its middle is in.
     static func nearest(position: Int, length: Int, count: Int) -> (AxisAnchor, Int) {
@@ -150,7 +161,7 @@ enum AxisAnchor: String, Codable, Hashable {
         let third = Double(count) / 3
         if mid < third { return (.start, position) }
         if mid > 2 * third { return (.end, count - length - position) }
-        return (.center, position - (count - length) / 2)
+        return (.center, position - centre(length: length, count: count))
     }
 }
 
@@ -168,6 +179,14 @@ struct WidgetInstance: Codable, Identifiable, Hashable {
     var anchorY: AxisAnchor = .start
     var offsetX = 0
     var offsetY = 0
+    /// Stored only when true, so older files (and unlocked widgets) leave it out.
+    private var locked: Bool?
+    /// The user chose this size (stretched it or picked it in the Size menu):
+    /// Arrange and composition keep it.
+    var sizeLocked: Bool {
+        get { locked ?? false }
+        set { locked = newValue ? true : nil }
+    }
 
     init(id: UUID = UUID(), kind: WidgetKind, col: Int, row: Int, size: WidgetSize, config: [String: String] = [:]) {
         self.id = id
@@ -190,6 +209,15 @@ struct WidgetInstance: Codable, Identifiable, Hashable {
 
     var rect: CellRect { CellRect(col: col, row: row, w: size.w, h: size.h) }
 
+    /// Every cell value times `k` (used to move layouts onto a finer grid).
+    func scaled(by k: Int) -> WidgetInstance {
+        var w = self
+        w.col *= k; w.row *= k
+        w.size = WidgetSize(w: size.w * k, h: size.h * k)
+        w.offsetX *= k; w.offsetY *= k
+        return w
+    }
+
     func string(_ key: String, _ fallback: String = "") -> String { config[key] ?? fallback }
     func bool(_ key: String, _ fallback: Bool) -> Bool { config[key].map { $0 == "1" } ?? fallback }
 
@@ -207,6 +235,7 @@ struct WidgetInstance: Codable, Identifiable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, col, row, size, config, anchorX, anchorY, offsetX, offsetY
+        case locked = "sizeLocked"
     }
 
     init(from decoder: Decoder) throws {
@@ -222,6 +251,7 @@ struct WidgetInstance: Codable, Identifiable, Hashable {
         anchorY = try c.decodeIfPresent(AxisAnchor.self, forKey: .anchorY) ?? .start
         offsetX = try c.decodeIfPresent(Int.self, forKey: .offsetX) ?? col
         offsetY = try c.decodeIfPresent(Int.self, forKey: .offsetY) ?? row
+        locked = try c.decodeIfPresent(Bool.self, forKey: .locked)
     }
 }
 
@@ -257,6 +287,29 @@ enum HomeGrid {
     /// Re-places widgets that no longer fit (e.g. a smaller display), keeping
     /// everything that already fits exactly where it is.
     static func normalized(_ widgets: [WidgetInstance], columns: Int, rows: Int) -> [WidgetInstance] {
+        var current = widgets
+        // When the grid can't hold everyone, the biggest widget gives up a size and
+        // everything is placed again; widgets never overlap unless even that runs out.
+        for _ in 0..<(widgets.count * 8 + 1) {
+            if let placed = place(current, columns: columns, rows: rows) { return placed }
+            guard let i = current.indices.filter({ current[$0].size != .small })
+                    .max(by: { current[$0].size.w * current[$0].size.h < current[$1].size.w * current[$1].size.h }) else { break }
+            current[i].size = smaller(than: current[i])
+            // A size forced by the screen is no longer the user's choice: Arrange may grow it again.
+            current[i].sizeLocked = false
+        }
+        return placeOverlapping(current, columns: columns, rows: rows)
+    }
+
+    /// The next size down for a widget: its kind's next smaller size, else small.
+    private static func smaller(than w: WidgetInstance) -> WidgetSize {
+        let area = w.size.w * w.size.h
+        return w.kind.sizes.filter { $0.w * $0.h < area && $0.w <= w.size.w && $0.h <= w.size.h }
+            .max { $0.w * $0.h < $1.w * $1.h } ?? .small
+    }
+
+    /// Keeps what fits where it is and finds room for the rest; nil if something has no room.
+    private static func place(_ widgets: [WidgetInstance], columns: Int, rows: Int) -> [WidgetInstance]? {
         var placed: [WidgetInstance] = []
         var overflow: [WidgetInstance] = []
         for w in widgets {
@@ -267,12 +320,23 @@ enum HomeGrid {
             }
         }
         for var w in overflow {
-            if let slot = firstFreeSlot(for: w.size, among: placed, columns: columns, rows: rows) {
-                (w.col, w.row) = slot
-            } else if let slot = firstFreeSlot(for: .small, among: placed, columns: columns, rows: rows) {
-                w.size = .small
+            guard let slot = firstFreeSlot(for: w.size, among: placed, columns: columns, rows: rows) else { return nil }
+            (w.col, w.row) = slot
+            placed.append(w)
+        }
+        return placed
+    }
+
+    /// The old last resort for a grid too small for everyone even at the smallest size.
+    private static func placeOverlapping(_ widgets: [WidgetInstance], columns: Int, rows: Int) -> [WidgetInstance] {
+        var placed: [WidgetInstance] = []
+        for var w in widgets {
+            if !(fits(w.rect, columns: columns, rows: rows) && isFree(w.rect, among: placed)),
+               let slot = firstFreeSlot(for: w.size, among: placed, columns: columns, rows: rows) {
                 (w.col, w.row) = slot
             }
+            w.col = min(max(0, w.col), max(0, columns - w.size.w))
+            w.row = min(max(0, w.row), max(0, rows - w.size.h))
             placed.append(w)
         }
         return placed
@@ -284,8 +348,8 @@ enum HomeGrid {
 /// The screen is split into zones: the menu bar (when shown), the headline,
 /// the widget grid and the Dock. Widgets live only in the grid zone, so they
 /// can never cover the headline or sit under the Dock.
-struct HomeGridMetrics {
-    static let cell: CGFloat = 76
+struct HomeGridMetrics: Equatable {
+    static let cell: CGFloat = 30
     static let gap: CGFloat = 16
     static var stride: CGFloat { cell + gap }
     /// Smallest size treated as a real screen. Windows report tiny sizes while
@@ -299,9 +363,11 @@ struct HomeGridMetrics {
     var headlineTop: CGFloat
 
     init(size: CGSize, top: CGFloat = 56, bottom: CGFloat = 130, side: CGFloat = 40) {
-        let s = Self.stride
-        columns = max(4, Int((size.width - 2 * side + Self.gap) / s))
-        rows = max(4, Int((size.height - top - bottom + Self.gap) / s))
+        // Counts are always even: two fine cells per old 92-pt cell, so the grid
+        // (and everything anchored to it) sits exactly where the old one did.
+        let s = Self.stride, pair = 2 * s
+        columns = 2 * max(4, Int((size.width - 2 * side + Self.gap) / pair))
+        rows = 2 * max(4, Int((size.height - top - bottom + Self.gap) / pair))
         let usedWidth = CGFloat(columns) * s - Self.gap
         origin = CGPoint(x: ((size.width - usedWidth) / 2).rounded(), y: top)
         headlineTop = top
@@ -356,16 +422,33 @@ final class HomeStore: ObservableObject {
             scheduleSave()
         }
     }
-    @Published var isEditing = false
+    @Published var isEditing = false {
+        // Leaving edit mode (Esc, Done, a style switch) closes a drag whose gesture was cancelled.
+        didSet { if !isEditing { endEdit() } }
+    }
     @Published var showingGallery = false
 
-    private(set) var columns = 14
-    private(set) var rows = 7
+    private(set) var columns = 28
+    private(set) var rows = 14
     private(set) var activeStyleID = StylePresets.defaultID
     /// Presets are placed relative to the real screen, so wait until it's known.
     private var gridKnown = false
     /// Every style's layout, keyed by style id.
     private(set) var layouts: [String: [WidgetInstance]] = [:]
+    /// Styles whose layout the composer made. A manual change takes a style out,
+    /// so its layout is only re-anchored, not remade, when the screen changes.
+    private(set) var autoComposed: Set<String> = []
+    /// Styles waiting for their photo's analysis before they can be composed.
+    private var pendingCompose: Set<String> = []
+    /// The layouts were saved before composition existed: every photo style is
+    /// composed once, as its analysis becomes ready. Saved (as a missing key) until done.
+    private var composeOnce = false
+    /// Styles the user edited by hand since launch; the one-time compose leaves them be.
+    private var editedByHand: Set<String> = []
+    /// The shape the composer chose last, per style (nil: it fell back to SmartLayout). For review sheets.
+    private(set) var lastComposition: [String: Composition?] = [:]
+    /// The photo map for a style; tests replace it. Nil uses `wallpaperMap(for:)`.
+    var mapProvider: ((Style) -> WallpaperMap?)?
     private let fileURL: URL
     private var saveTask: Task<Void, Never>?
 
@@ -376,8 +459,10 @@ final class HomeStore: ObservableObject {
     private struct HomeFile: Codable {
         var layouts: [String: [WidgetInstance]]
         var version: Int?
+        /// Styles whose layout the composer made (and may remake); added later, so optional.
+        var autoComposed: [String]?
     }
-    static let fileVersion = 2
+    static let fileVersion = 3
 
     /// The screen the layout is shown on; nil until the home screen reports it.
     private(set) var screenSize: CGSize?
@@ -390,9 +475,15 @@ final class HomeStore: ObservableObject {
         if let data = try? Data(contentsOf: self.fileURL) {
             if let file = try? JSONDecoder().decode(HomeFile.self, from: data) {
                 layouts = file.layouts
-                if (file.version ?? 1) < Self.fileVersion { layouts = Self.migrate(layouts) }
+                autoComposed = Set(file.autoComposed ?? [])
+                composeOnce = file.autoComposed == nil
+                let version = file.version ?? 1
+                // v3: cells halved. Doubling first, so v1's fresh presets (already fine) aren't doubled.
+                if version < 3 { layouts = layouts.mapValues { $0.map { $0.scaled(by: 2) } } }
+                if version < 2 { layouts = Self.migrate(layouts) }
             } else if let legacy = try? JSONDecoder().decode([WidgetInstance].self, from: data) {
-                layouts = ["work": legacy]   // pre-Styles layout becomes the Work style
+                layouts = ["work": legacy.map { $0.scaled(by: 2) }]   // pre-Styles layout becomes the Work style
+                composeOnce = true
             }
         }
         widgets = layouts[activeStyleID] ?? []
@@ -429,6 +520,131 @@ final class HomeStore: ObservableObject {
             return HomeGrid.resolved(saved, columns: grid.columns, rows: grid.rows)
         }
         return StylePresets.layout(for: styleID, columns: grid.columns, rows: grid.rows)
+    }
+
+    /// How busy the style's wallpaper is behind each cell of its grid (all calm
+    /// for gradients, built-in scenes and photos not analysed yet).
+    func busyMap(for style: Style) -> BusyMap {
+        let size = screenSize ?? previewScreen
+        let metrics = HomeGridMetrics(size: size, style: style)
+        if let path = style.customWallpaperPath, let a = PhotoAnalysisIndex.shared.analysis(atPath: path), let aspect = a.aspect {
+            return .from(a, photoAspect: aspect, screen: size, metrics: metrics)
+        }
+        return .empty(columns: metrics.columns, rows: metrics.rows)
+    }
+
+    /// The photo's masses and light on the style's grid; nil for gradients,
+    /// built-in scenes and photos not analysed yet.
+    func wallpaperMap(for style: Style) -> WallpaperMap? {
+        guard let path = style.customWallpaperPath, let a = PhotoAnalysisIndex.shared.analysis(atPath: path),
+              a.mass != nil else { return nil }
+        let size = screenSize ?? previewScreen
+        return .from(a, screen: size, metrics: HomeGridMetrics(size: size, style: style))
+    }
+
+    /// The headline's centre in screen points, over the open light of the photo;
+    /// nil keeps it centred on the screen.
+    func headlineCenter(for style: Style) -> CGFloat? {
+        guard style.headline != .none, let map = wallpaperMap(for: style),
+              let fraction = map.headlineCenter(avoiding: storedLayout(for: style.id).map(\.rect)) else { return nil }
+        let metrics = HomeGridMetrics(size: screenSize ?? previewScreen, style: style)
+        let width = CGFloat(metrics.columns) * HomeGridMetrics.stride - HomeGridMetrics.gap
+        return metrics.origin.x + CGFloat(fraction) * width
+    }
+
+    /// Moves the current widgets into the wallpaper's quiet areas (same widgets,
+    /// same settings; sizes may shrink to fit).
+    func arrangeAroundWallpaper() {
+        guard !compose(styleID: activeStyleID), let style = styleLookup(activeStyleID) else { return }
+        widgets = SmartLayout.arrange(SmartLayout.plan(from: widgets), busy: busyMap(for: style))
+    }
+
+    /// The style's own widget set, laid out fresh around its wallpaper.
+    func arrangeStylePlan() {
+        guard let style = styleLookup(activeStyleID) else { return }
+        let plan = StylePresets.plan(for: activeStyleID) ?? SmartLayout.plan(from: widgets)
+        let busy = busyMap(for: style)
+        if let map = photoMap(for: style) {
+            let composition = Composer.compose(plan, map: map, busy: busy)
+            lastComposition[activeStyleID] = composition
+            widgets = composition?.widgets ?? Composer.fallback(plan, map: map, busy: busy)
+            autoComposed.insert(activeStyleID)
+            scheduleSave()
+        } else {
+            widgets = SmartLayout.arrange(plan, busy: busy)
+        }
+    }
+
+    private func photoMap(for style: Style) -> WallpaperMap? {
+        mapProvider.map { $0(style) } ?? wallpaperMap(for: style)
+    }
+
+    /// Lays the style's current widgets out as a composition on its photo.
+    /// Returns false (and changes nothing) when there's no analysed photo; a photo
+    /// still being analysed is composed by `analysisArrived()`.
+    @discardableResult
+    func compose(styleID: String) -> Bool {
+        guard let style = styleLookup(styleID) else { return false }
+        guard let map = photoMap(for: style) else {
+            if style.customWallpaperPath != nil { pendingCompose.insert(styleID) }
+            return false
+        }
+        let current = styleID == activeStyleID ? widgets : layout(for: styleID)
+        let plan = SmartLayout.plan(from: current)
+        let busy = busyMap(for: style)
+        // A user's widget is never deleted: a layout that can't hold all of them
+        // falls back, and if that can't either, the current layout stays.
+        let everyone = Set(current.map(\.id))
+        let holdsEveryone = { (layout: [WidgetInstance]) in Set(layout.map(\.id)) == everyone }
+        var composition = Composer.compose(plan, map: map, busy: busy)
+        if let c = composition, !holdsEveryone(c.widgets) { composition = nil }
+        let fallback = composition == nil ? Composer.fallback(plan, map: map, busy: busy) : []
+        pendingCompose.remove(styleID)
+        guard let result = composition?.widgets ?? (holdsEveryone(fallback) ? fallback : nil) else { return false }
+        lastComposition[styleID] = composition
+        autoComposed.insert(styleID)
+        if styleID == activeStyleID { widgets = result } else { layouts[styleID] = result }
+        scheduleSave()
+        return true
+    }
+
+    /// The user changed the layout by hand: keep it until the next photo or Arrange.
+    private func markManual() {
+        autoComposed.remove(activeStyleID)
+        pendingCompose.remove(activeStyleID)
+        editedByHand.insert(activeStyleID)
+    }
+
+    /// A photo's analysis finished: compose the styles that were waiting for it.
+    func analysisArrived() {
+        if composeOnce {
+            for id in Set(layouts.keys).union([activeStyleID]).subtracting(editedByHand)
+            where styleLookup(id)?.customWallpaperPath != nil && !autoComposed.contains(id) {
+                pendingCompose.insert(id)
+            }
+        }
+        for id in pendingCompose.sorted() { compose(styleID: id) }
+        if composeOnce && pendingCompose.isEmpty {
+            composeOnce = false
+            scheduleSave()
+        }
+    }
+
+    /// The style's layout as last stored (no re-resolving), for pages kept in the background.
+    func storedLayout(for styleID: String) -> [WidgetInstance] {
+        styleID == activeStyleID ? widgets : (layouts[styleID] ?? layout(for: styleID))
+    }
+
+    /// Gives every style a stored layout (presets get fixed widget ids), so pages
+    /// kept alive for other styles show the same widgets every time they're drawn.
+    func storePresetLayouts(for styleIDs: [String]) {
+        guard screenSize != nil else { return }
+        var changed = false
+        for id in styleIDs where layouts[id] == nil {
+            layouts[id] = layout(for: id)
+            changed = true
+        }
+        if changed { scheduleSave() }
     }
 
     /// Grid size a style gets on the current screen (styles differ: headline, menu bar, Dock).
@@ -491,6 +707,8 @@ final class HomeStore: ObservableObject {
             widgets = layout(for: activeStyleID)
             return
         }
+        // The photo is cropped differently now: a composed layout is made again.
+        if !first, autoComposed.contains(activeStyleID), compose(styleID: activeStyleID) { return }
         let resolved = HomeGrid.resolved(widgets, columns: columns, rows: rows)
         if resolved != widgets { widgets = resolved }
     }
@@ -517,13 +735,17 @@ final class HomeStore: ObservableObject {
                 var w = WidgetInstance(kind: kind, col: slot.col, row: slot.row, size: size)
                 w.reanchor(columns: columns, rows: rows)
                 widgets.append(w)
+                markManual()
                 return true
             }
         }
         return false
     }
 
-    func remove(_ id: UUID) { widgets.removeAll { $0.id == id } }
+    func remove(_ id: UUID) {
+        widgets.removeAll { $0.id == id }
+        markManual()
+    }
 
     /// Moves a widget if the target cells are on screen and free.
     @discardableResult
@@ -538,7 +760,86 @@ final class HomeStore: ObservableObject {
         widgets[i].col = col
         widgets[i].row = row
         widgets[i].reanchor(columns: columns, rows: rows)
+        markManual()
         return true
+    }
+
+    // MARK: Live editing (stretch and drag, neighbours make room)
+
+    /// The layout when the current drag began; every step is resolved from it.
+    private var editStart: [WidgetInstance]?
+    private var editID: UUID?
+    /// The widget being dragged or stretched right now, if any.
+    var editingWidget: UUID? { editID }
+    /// The layout before the last finished drag, for ⌘Z.
+    private var undoSnapshot: [WidgetInstance]?
+    /// The layout right after that drag, in that style on that grid: ⌘Z only
+    /// applies while nothing else has changed since.
+    private var undoAfter: (widgets: [WidgetInstance], style: String, columns: Int, rows: Int)?
+
+    func beginEdit(_ id: UUID) {
+        editStart = widgets
+        editID = id
+    }
+
+    /// Puts the dragged widget at `target`, pushing neighbours. False (and the last
+    /// good layout stays) when it's smaller than the minimum or nothing fits.
+    @discardableResult
+    func updateEdit(to target: CellRect) -> Bool {
+        guard let start = editStart, let id = editID,
+              target.w >= WidgetSize.minimum.w, target.h >= WidgetSize.minimum.h,
+              let result = LayoutPush.resolve(start, moving: id, to: target, columns: columns, rows: rows)
+        else { return false }
+        if result != widgets { widgets = result }
+        return true
+    }
+
+    /// Finishes the drag: anchors follow the new places, a stretched widget keeps
+    /// its new size from now on, and the layout is now the user's.
+    func endEdit() {
+        guard let start = editStart else { return }
+        let id = editID
+        editStart = nil
+        editID = nil
+        guard widgets != start else { return }
+        undoSnapshot = start
+        var settled = widgets
+        for i in settled.indices { settled[i].reanchor(columns: columns, rows: rows) }
+        if let i = settled.firstIndex(where: { $0.id == id }),
+           settled[i].size != start.first(where: { $0.id == id })?.size {
+            settled[i].sizeLocked = true
+        }
+        widgets = settled
+        markManual()
+        undoAfter = (widgets, activeStyleID, columns, rows)
+    }
+
+    /// The Size menu: the widget takes `size` where it is, pushing neighbours like a
+    /// stretch, or moves to the first free spot; either way the size is locked.
+    func setSize(_ id: UUID, to size: WidgetSize) {
+        guard let w = widgets.first(where: { $0.id == id }) else { return }
+        beginEdit(id)
+        let target = CellRect(col: min(w.col, max(0, columns - size.w)), row: min(w.row, max(0, rows - size.h)),
+                              w: size.w, h: size.h)
+        let pushed = updateEdit(to: target)
+        endEdit()
+        if !pushed { resize(id, to: size) }
+        if let i = widgets.firstIndex(where: { $0.id == id }), widgets[i].size == size, !widgets[i].sizeLocked {
+            widgets[i].sizeLocked = true
+            scheduleSave()
+        }
+    }
+
+    /// Puts back the layout from before the last drag.
+    func undoLastEdit() {
+        guard let snapshot = undoSnapshot, let after = undoAfter else { return }
+        undoSnapshot = nil
+        undoAfter = nil
+        // Anything since (another style, an added widget, a new screen) makes the snapshot stale.
+        guard editStart == nil, after.style == activeStyleID, after.columns == columns, after.rows == rows,
+              after.widgets == widgets else { return }
+        widgets = snapshot
+        markManual()
     }
 
     /// Resizes in place, or moves to the first spot with room.
@@ -550,6 +851,7 @@ final class HomeStore: ObservableObject {
            HomeGrid.isFree(inPlace, among: widgets, ignoring: id) {
             widgets[i].size = size
             widgets[i].reanchor(columns: columns, rows: rows)
+            markManual()
             return true
         }
         let others = widgets.filter { $0.id != id }
@@ -557,6 +859,7 @@ final class HomeStore: ObservableObject {
         widgets[i].size = size
         (widgets[i].col, widgets[i].row) = slot
         widgets[i].reanchor(columns: columns, rows: rows)
+        markManual()
         return true
     }
 
@@ -589,7 +892,8 @@ final class HomeStore: ObservableObject {
     }
 
     func saveNow() {
-        guard let data = try? JSONEncoder().encode(HomeFile(layouts: layouts, version: Self.fileVersion)) else { return }
+        guard let data = try? JSONEncoder().encode(HomeFile(layouts: layouts, version: Self.fileVersion,
+                                                            autoComposed: composeOnce ? nil : autoComposed.sorted())) else { return }
         try? data.write(to: fileURL, options: .atomic)
     }
 }

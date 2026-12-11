@@ -65,12 +65,12 @@ struct ClockWidget: View {
     private func face(at date: Date, seconds: Bool) -> AnyView {
         let zone = ClockZone.zone(widget.string("timezone"))
         let title = ClockZone.title(id: widget.string("timezone"), label: widget.string("label"))
-        let content = ClockContent(date: date, size: widget.size,
+        let content = ClockContent(date: date, size: widget.size.design,
                                    face: widget.string("face", "digital") == "analog" ? .analog : .digital,
                                    zone: zone, title: native ? nil : title,
                                    use24h: widget.bool("24h", true), seconds: seconds,
                                    greeting: widget.bool("greeting", true))
-        return native ? AnyView(ClockNative(date: date, zone: zone, title: title, size: widget.size, face: AnyView(content)))
+        return native ? AnyView(ClockNative(date: date, zone: zone, title: title, size: widget.size.design, face: AnyView(content)))
                       : AnyView(content)
     }
 

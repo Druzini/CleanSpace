@@ -41,7 +41,7 @@ struct LayoutLintTests {
         let m = HomeGridMetrics(size: screen, style: style)
         let layout = StylePresets.layout(for: "minimal", columns: m.columns, rows: m.rows)
         #expect(layout.count == 6)
-        #expect(layout.allSatisfy { $0.col + $0.size.w <= 4 || $0.col >= m.columns - 4 })
+        #expect(layout.allSatisfy { $0.col + $0.size.w <= 8 || $0.col >= m.columns - 8 })
         #expect(layout.map { $0.row + $0.size.h }.max() == m.rows)
     }
 
@@ -56,26 +56,26 @@ struct LayoutLintTests {
         }
         let left = layout.first!.col
         let right = m.columns - (layout.last!.col + layout.last!.size.w)
-        #expect(abs(left - right) <= 3)
+        #expect(abs(left - right) <= 6)
     }
 }
 
 struct AnchorTests {
     @Test func anchoredWidgetKeepsItsCorner() {
         var w = WidgetInstance(kind: .clock, size: .small, x: .end, 0, y: .end, 0)
-        w.resolve(columns: 14, rows: 7)
-        #expect((w.col, w.row) == (12, 5))
-        w.resolve(columns: 27, rows: 13)
-        #expect((w.col, w.row) == (25, 11))
+        w.resolve(columns: 28, rows: 14)
+        #expect((w.col, w.row) == (24, 10))
+        w.resolve(columns: 54, rows: 26)
+        #expect((w.col, w.row) == (50, 22))
     }
 
     @Test func reanchorPicksTheNearestThird() {
-        var w = WidgetInstance(kind: .notes, col: 11, row: 0, size: .small)
-        w.reanchor(columns: 14, rows: 7)
-        #expect(w.anchorX == .end && w.offsetX == 1)
+        var w = WidgetInstance(kind: .notes, col: 22, row: 0, size: .small)
+        w.reanchor(columns: 28, rows: 14)
+        #expect(w.anchorX == .end && w.offsetX == 2)
         #expect(w.anchorY == .start && w.offsetY == 0)
-        w.resolve(columns: 20, rows: 9)
-        #expect((w.col, w.row) == (17, 0))
+        w.resolve(columns: 40, rows: 18)
+        #expect((w.col, w.row) == (34, 0))
     }
 
     @Test func legacyWidgetsDecodeAsTopLeft() throws {

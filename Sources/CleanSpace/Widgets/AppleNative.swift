@@ -205,8 +205,6 @@ struct RemindersNative: View {
     @Environment(\.widgetTheme) private var theme
 
     private var accent: Color { Color(hex: "#FF9500")! }  // Reminders' "Today"-style orange
-    private var rows: Int { size.h >= 4 ? 7 : 2 }
-    private var columns: Int { size.w >= 4 && size.h < 4 ? 2 : 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -221,16 +219,15 @@ struct RemindersNative: View {
                 Text("All done").font(.system(size: 13, weight: .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
                 Spacer(minLength: 0)
             } else {
-                let shown = Array(reminders.prefix(rows * columns))
-                HStack(alignment: .top, spacing: 12) {
-                    ForEach(0..<columns, id: \.self) { col in
-                        VStack(alignment: .leading, spacing: 8) {
-                            ForEach(Array(shown.enumerated()).filter { $0.offset / rows == col }.map(\.element)) { row($0) }
+                GeometryReader { geo in
+                    let columns = GridFill.columns(width: geo.size.width, minItem: 170)
+                    GoogleScroll {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .topLeading), count: columns),
+                                  alignment: .leading, spacing: 8) {
+                            ForEach(reminders) { row($0) }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                Spacer(minLength: 0)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

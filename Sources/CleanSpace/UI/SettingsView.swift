@@ -80,6 +80,14 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 final class SettingsRouter: ObservableObject {
     static let shared = SettingsRouter()
     @Published var pane: SettingsPane? = .general
+    /// A style the Styles pane should open in its editor (consumed by the pane).
+    @Published var styleID: String?
+
+    /// Shows the Styles pane with `id` open in the editor.
+    func openStyle(_ id: String) {
+        pane = .styles
+        styleID = id
+    }
 }
 
 struct SettingsIcon: View {

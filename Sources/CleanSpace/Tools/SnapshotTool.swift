@@ -20,7 +20,18 @@ enum SnapshotTool {
         var sizes: [CGSize] = [CGSize(width: 1440, height: 900), CGSize(width: 1728, height: 1117), CGSize(width: 2560, height: 1440)]
         var fromUser = false
         var picker = false
+        /// Render the home screens in edit mode (handles, dots).
+        var editing = false
         var wait: TimeInterval = 1.5
+        /// A folder of photos: imports them into a throwaway library and renders
+        /// the gallery plus a home screen on the first photo.
+        var photos: URL? = nil
+        /// With --photos: also render every photo as a full screen (slow).
+        var colorSheet = false
+        /// With --photos: lay each style's widgets out around every photo (slow).
+        var layoutSheet = false
+        /// Gmail, Tasks and a clock at stretched sizes.
+        var widgetSizes = false
     }
 
     static func run(_ args: [String]) -> Int32 {
@@ -35,7 +46,11 @@ enum SnapshotTool {
         var sheet: [(String, NSBitmapImageRep)] = []
         var failures = 0
 
-        for size in options.sizes {
+        if let folder = options.photos {
+            failures += renderPhotos(folder, options: options)
+        }
+
+        for size in options.sizes where options.photos == nil || options.styles != nil {
             let state = freshState(fromUser: options.fromUser)
             let ids = options.styles ?? state.styles.styles.map(\.id)
             for id in ids {
@@ -43,6 +58,7 @@ enum SnapshotTool {
                     print("unknown style: \(id)"); failures += 1; continue
                 }
                 state.applyStyle(id, animated: false)
+                state.home.isEditing = options.editing
                 let style = state.styles.active
                 let scene = SnapshotScene(style: style, size: size).injecting(state)
                 guard let rep = render(scene, size: size, wait: options.wait) else {
@@ -72,7 +88,7 @@ enum SnapshotTool {
                     let style = state.styles.active
                     let panel = CGSize(width: CommandBarView.width, height: model.preferredHeight)
                     let view = ZStack {
-                        WallpaperView(style: style)
+                        WallpaperView(style: style, cached: false)
                         Color.black.opacity(0.25)   // stands in for the blur the real panel has
                         CommandBarView(model: model, run: { _ in }, close: {})
                             .frame(width: panel.width, height: panel.height)
@@ -91,7 +107,7 @@ enum SnapshotTool {
                         return AnyView(WidgetCard(widget: WidgetInstance(kind: .weather, col: 0, row: 0, size: size), size: metrics) { content })
                     }
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: state.styles.active)
+                        WallpaperView(style: state.styles.active, cached: false)
                         HStack(alignment: .top, spacing: 16) {
                             VStack(alignment: .leading, spacing: 16) {
                                 card(.small, AnyView(WeatherContent(report: report, size: .small, locationHint: {})))
@@ -131,7 +147,7 @@ enum SnapshotTool {
                         return AnyView(WidgetCard(widget: WidgetInstance(kind: .calendar, col: 0, row: 0, size: size), size: metrics) { content })
                     }
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: state.styles.active)
+                        WallpaperView(style: state.styles.active, cached: false)
                         HStack(alignment: .top, spacing: 16) {
                             VStack(alignment: .leading, spacing: 16) {
                                 card(.small, AnyView(CalendarContent(state: .agenda(agenda), size: .small)))
@@ -167,7 +183,7 @@ enum SnapshotTool {
                         return AnyView(WidgetCard(widget: WidgetInstance(kind: .system, col: 0, row: 0, size: size), size: metrics) { content })
                     }
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: state.styles.active)
+                        WallpaperView(style: state.styles.active, cached: false)
                         HStack(alignment: .top, spacing: 16) {
                             VStack(alignment: .leading, spacing: 16) {
                                 card(.small, AnyView(SystemContent(snapshot: mac, size: .small)))
@@ -204,7 +220,7 @@ enum SnapshotTool {
                         return AnyView(WidgetCard(widget: WidgetInstance(kind: .nowPlaying, col: 0, row: 0, size: size), size: metrics) { content })
                     }
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: state.styles.active)
+                        WallpaperView(style: state.styles.active, cached: false)
                         HStack(alignment: .top, spacing: 16) {
                             VStack(alignment: .leading, spacing: 16) {
                                 card(.small, AnyView(NowPlayingContent(track: .sample(), size: .small, artwork: cover, color: pink)))
@@ -237,7 +253,7 @@ enum SnapshotTool {
                         return AnyView(WidgetCard(widget: WidgetInstance(kind: .mail, col: 0, row: 0, size: size), size: metrics) { content })
                     }
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: state.styles.active)
+                        WallpaperView(style: state.styles.active, cached: false)
                         VStack(alignment: .leading, spacing: 16) {
                             HStack(alignment: .top, spacing: 16) {
                                 card(.small, AnyView(MailContent(snapshot: mail, size: .small)))
@@ -309,7 +325,7 @@ enum SnapshotTool {
                         driveFile("4", "Car licence.pdf", "application/pdf", 5 * day)],
                         storage: DriveStorage(used: 573_000_000_000, limit: 2_200_000_000_000))
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: state.styles.active)
+                        WallpaperView(style: state.styles.active, cached: false)
                         VStack(alignment: .leading, spacing: 16) {
                             HStack(alignment: .top, spacing: 16) {
                                 card(.mail, .medium, AnyView(GmailNative(snapshot: gmail, size: .medium, now: now)))
@@ -417,7 +433,7 @@ enum SnapshotTool {
                         return AnyView(WidgetCard(widget: WidgetInstance(kind: kind, col: 0, row: 0, size: size), size: metrics) { content })
                     }
                     let sheet = ZStack(alignment: .topLeading) {
-                        WallpaperView(style: style)
+                        WallpaperView(style: style, cached: false)
                         VStack(alignment: .leading, spacing: 16) {
                             HStack(alignment: .top, spacing: 16) {
                                 card(.clock, .small, AnyView(ClockContent(date: now, size: .small)))
@@ -483,7 +499,7 @@ enum SnapshotTool {
                                       ("menustrip-file", AppMenuModel(preview: "Safari", icon: icon, topLevel: titles, path: [titles[0]], items: file))] {
                     let style = state.styles.active
                     let view = ZStack {
-                        WallpaperView(style: style)
+                        WallpaperView(style: style, cached: false)
                         AppMenuStripView(model: model, height: 79).frame(width: 560, height: 79)
                     }.injecting(state)
                     if let rep = render(view, size: CGSize(width: 600, height: 110), wait: 0.3) {
@@ -491,6 +507,56 @@ enum SnapshotTool {
                         print("✓ \(name)")
                     }
                 }
+            }
+        }
+
+        // Stretched widgets: lists fill their size, other widgets pick a layout by shape.
+        if options.widgetSizes {
+            let state = freshState(fromUser: false)
+            state.applyStyle(options.styles?.first ?? "work", animated: false)
+            let style = state.styles.active
+            let now = Date()
+            let tasks = (0..<20).map { i in
+                GoogleTask(id: "\(i)", title: ["Call the bank", "Book dentist", "Pay rent", "Buy a gift for Dana", "Renew passport",
+                                               "Reply to Noa", "Fix the bike", "Plan the weekend"][i % 8] + (i >= 8 ? " \(i / 8 + 1)" : ""),
+                           status: "needsAction", due: nil, notes: nil)
+            }
+            var mail = MailSnapshot.sample(now: now)
+            mail.messages += (0..<24).map { i in
+                MailMessage(account: "Gmail", received: now.addingTimeInterval(Double(-(i + 3) * 7_200)), messageID: "\(i)",
+                            sender: "Sender \(i + 1) <s\(i)@example.com>", subject: "Message number \(i + 1) in the inbox")
+            }
+            let cases: [(String, WidgetKind, WidgetSize)] = [
+                ("Gmail 8×4", .mail, WidgetSize(w: 8, h: 4)), ("Gmail 8×12", .mail, WidgetSize(w: 8, h: 12)),
+                ("Gmail 16×8", .mail, WidgetSize(w: 16, h: 8)),
+                ("Tasks 8×4", .tasks, WidgetSize(w: 8, h: 4)), ("Tasks 8×12", .tasks, WidgetSize(w: 8, h: 12)),
+                ("Tasks 16×8", .tasks, WidgetSize(w: 16, h: 8)),
+                ("Clock 12×4", .clock, WidgetSize(w: 12, h: 4)), ("Clock 4×8", .clock, WidgetSize(w: 4, h: 8)),
+                ("Clock 8×8", .clock, WidgetSize(w: 8, h: 8)),
+            ]
+            let metrics = HomeGridMetrics(size: options.sizes[0], style: style)
+            var shots: [(String, NSBitmapImageRep)] = []
+            for (label, kind, size) in cases {
+                let widget = WidgetInstance(kind: kind, col: 0, row: 0, size: size)
+                let frame = metrics.frame(widget.rect).size
+                let card = StyledWidgetCard(widget: widget, size: frame, style: style) {
+                    switch kind {
+                    case .mail: AnyView(GmailNative(snapshot: mail, size: size.design, now: now))
+                    case .tasks: AnyView(GoogleTasksNative(tasks: tasks, size: size.design))
+                    default: AnyView(WidgetContent(widget: widget))
+                    }
+                }
+                .frame(width: frame.width, height: frame.height)
+                .padding(20)
+                .background(LinearGradient(colors: [.gray.opacity(0.5), .blue.opacity(0.35)], startPoint: .top, endPoint: .bottom))
+                .injecting(state)
+                if let rep = render(card, size: CGSize(width: frame.width + 40, height: frame.height + 40), wait: 0.5) {
+                    shots.append((label, rep))
+                }
+            }
+            if let sheet = contactSheet(shots) {
+                write(sheet, to: options.out.appendingPathComponent("widget-sizes.png"))
+                print("✓ widget-sizes (\(shots.count) widgets)")
             }
         }
 
@@ -504,6 +570,179 @@ enum SnapshotTool {
     // MARK: State
 
     private static var sandboxCount = 0
+
+    /// Imports `folder` into a sandbox library, then renders the gallery and the
+    /// first style on a few of the photos. Returns the number of failures.
+    private static func renderPhotos(_ folder: URL, options: Options) -> Int {
+        let state = freshState(fromUser: false)
+        let library = PhotoLibrary(folder: AppEnvironment.dataDirectory().appendingPathComponent("wallpapers"))
+        library.isIndexSource = true
+        var result: PhotoLibrary.ImportResult?
+        Task { result = await library.importFolder(folder) }
+        while result == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        let r = result!
+        print("✓ imported \(r.added), duplicates \(r.duplicates), failed \(r.failed)")
+        for photo in library.photos {
+            print("   \(photo.id)  \(photo.pixelWidth)x\(photo.pixelHeight)  \(photo.credit ?? "-")")
+        }
+        // Analysis review: each photo with its busy cells, subjects, palette and mood.
+        let analysisSheet = LazyVGrid(columns: Array(repeating: GridItem(.fixed(420), spacing: 18), count: 4), spacing: 18) {
+            ForEach(library.photos) { photo in
+                if let analysis = library.analysis(of: photo) {
+                    AnalysisTile(photo: photo, analysis: analysis, preview: library.previewURL(of: photo))
+                }
+            }
+        }
+        .padding(24)
+        .background(Color(white: 0.12))
+        .environment(\.colorScheme, .dark)
+        let sheetSize = NSHostingView(rootView: analysisSheet).fittingSize
+        if let rep = render(analysisSheet, size: sheetSize, wait: 0.5) {
+            write(rep, to: options.out.appendingPathComponent("photo-analysis.png"))
+            print("✓ photo-analysis")
+        }
+        for photo in library.photos {
+            guard let a = library.analysis(of: photo) else { print("   ⚠️ no analysis: \(photo.id)"); continue }
+            print(String(format: "   %@  lum %.2f  quiet %2.0f%%  subjects %d  %@  %@", photo.photographer ?? "-",
+                         a.luminance, a.quietShare * 100, a.subjects.count,
+                         a.mood.map(\.rawValue).joined(separator: ","), a.palette.joined(separator: " ")))
+        }
+
+        // Gradients: each photo, then two arrangements of its colors.
+        let tileSize = CGSize(width: 300, height: 188)
+        func tile<V: View>(_ v: V, _ label: String) -> some View {
+            VStack(alignment: .leading, spacing: 4) {
+                v.frame(width: tileSize.width, height: tileSize.height).clipShape(RoundedRectangle(cornerRadius: 8))
+                Text(label).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        let gradientSheet = VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 14) {
+                ForEach(GradientWallpaper.presets, id: \.name) { p in
+                    tile(GradientWallpaperView(gradient: p.gradient, allowMotion: false), p.name)
+                }
+            }
+            HStack(spacing: 14) {
+                ForEach(GradientWallpaper.presets, id: \.name) { p in
+                    tile(GradientWallpaperView(gradient: p.gradient, allowMotion: false, forceFallback: true), p.name + " · macOS 14")
+                }
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(tileSize.width), spacing: 14), count: 6), alignment: .leading, spacing: 14) {
+                ForEach(library.photos.filter { library.analysis(of: $0) != nil }) { photo in
+                    let a = library.analysis(of: photo)!
+                    tile(Color.clear.overlay { if let i = NSImage(contentsOf: library.previewURL(of: photo)) { Image(nsImage: i).resizable().scaledToFill() } },
+                         photo.photographer ?? "")
+                    tile(GradientWallpaperView(gradient: .from(a, seed: 0), allowMotion: false), "gradient")
+                    tile(GradientWallpaperView(gradient: .from(a, seed: 1), allowMotion: false), "shuffled")
+                }
+            }
+        }
+        .padding(24)
+        .background(Color(white: 0.12))
+        .environment(\.colorScheme, .dark)
+        let gradientSize = NSHostingView(rootView: gradientSheet).fittingSize
+        if let rep = render(gradientSheet, size: gradientSize, wait: 0.5) {
+            write(rep, to: options.out.appendingPathComponent("gradients.png"))
+            print("✓ gradients")
+        }
+        // A home screen on a gradient made from a photo.
+        if let photo = library.photos.first(where: { $0.photographer == "Wade Meng" }) ?? library.photos.first,
+           let a = library.analysis(of: photo) {
+            state.applyStyle(options.styles?.first ?? "minimal", animated: false)
+            state.styles.update(state.styles.activeID) { $0.customWallpaperPath = nil; $0.gradient = .from(a) }
+            let scene = SnapshotScene(style: state.styles.active, size: options.sizes[0]).injecting(state)
+            if let rep = render(scene, size: options.sizes[0], wait: options.wait) {
+                write(rep, to: options.out.appendingPathComponent("gradient-home.png"))
+                print("✓ gradient-home  colors of \(photo.photographer ?? "")")
+            }
+            state.styles.update(state.styles.activeID) { $0.gradient = nil }
+        }
+
+        // Color engine review: every photo as a full screen, colors taken from the photo.
+        if options.colorSheet {
+            var shots: [(String, NSBitmapImageRep)] = []
+            state.applyStyle(options.styles?.first ?? "minimal", animated: false)
+            for photo in library.photos {
+                let photoPath = library.url(of: photo).path
+                state.styles.update(state.styles.activeID) { $0.customWallpaperPath = photoPath; $0.gradient = nil; $0.manualAccent = nil }
+                let style = state.styles.active
+                // Decode the photo first, as the app has by the time anyone looks.
+                let size = options.sizes[0]
+                _ = DecodedPhotos.shared.decodeNow(photoPath, maxPixel: Int(max(size.width, size.height) * DecodedPhotos.shared.scale))
+                let scene = SnapshotScene(style: style, size: size).injecting(state)
+                guard let rep = render(scene, size: size, wait: 0.8) else { continue }
+                let d = style.derivedColors
+                shots.append(("\(photo.photographer ?? "")  ·  accent \(d?.accent.hex ?? "-")  ·  \(d.map { $0.isLight ? "light" : "dark" } ?? "-")", rep))
+                print("   \(photo.photographer ?? "")  accent \(d?.accent.hex ?? "-")  seed \(d?.seed.hex ?? "-")  lum \(String(format: "%.2f", d?.luminance ?? 0)) top \(String(format: "%.2f", d?.topLuminance ?? 0))")
+            }
+            if let sheet = contactSheet(shots) {
+                write(sheet, to: options.out.appendingPathComponent("colors.png"))
+                print("✓ colors (\(shots.count) screens)")
+            }
+        }
+
+        // Layout engine review: each style's widget plan arranged around every photo,
+        // the composer's mass (blue) and light (yellow) under it, the chosen shape in the label.
+        if options.layoutSheet {
+            let size = options.sizes[0]
+            for styleID in options.styles ?? ["minimal", "work"] {
+                var shots: [(String, NSBitmapImageRep)] = []
+                state.applyStyle(styleID, animated: false)
+                state.home.updateScreen(size)
+                for photo in library.photos {
+                    let photoPath = library.url(of: photo).path
+                    state.styles.update(styleID) { $0.customWallpaperPath = photoPath; $0.gradient = nil }
+                    state.home.arrangeStylePlan()
+                    let style = state.styles.active
+                    _ = DecodedPhotos.shared.decodeNow(photoPath, maxPixel: Int(max(size.width, size.height) * DecodedPhotos.shared.scale))
+                    let metrics = HomeGridMetrics(size: size, style: style)
+                    let map = state.home.wallpaperMap(for: style)
+                    let scene = ZStack(alignment: .topLeading) {
+                        SnapshotScene(style: style, size: size)
+                        if let map { MassLightOverlay(map: map, metrics: metrics).allowsHitTesting(false) }
+                    }.injecting(state)
+                    guard let rep = render(scene, size: size, wait: 0.8) else { continue }
+                    let widgets = state.home.widgets
+                    let onLight = map.map { m in widgets.filter { m.maxLight($0.rect) > Composer.lightLimit } } ?? []
+                    let onSubject = map.map { m in widgets.filter { m.touchesSubject($0.rect) } } ?? []
+                    let shape: String = {
+                        guard let entry = state.home.lastComposition[styleID] else { return "no map" }
+                        guard let c = entry else { return "fallback" }
+                        return c.shape.rawValue + (c.mirrored ? " (mirrored)" : "")
+                    }()
+                    let warn = (onLight.isEmpty ? "" : "  ⚠️ light") + (onSubject.isEmpty ? "" : "  ⚠️ subject")
+                    shots.append(("\(photo.photographer ?? "")  ·  \(shape)  ·  \(widgets.count) widgets\(warn)", rep))
+                    print("   \(styleID)  \(photo.photographer ?? "")  \(shape)  \(widgets.count)\(warn)")
+                }
+                if let sheet = contactSheet(shots) {
+                    write(sheet, to: options.out.appendingPathComponent("layout-\(styleID).png"))
+                    print("✓ layout-\(styleID) (\(shots.count) screens)")
+                }
+            }
+        }
+
+        var path: String? = nil
+        let gallery = PhotoGallery(selectedPath: Binding(get: { path }, set: { path = $0 }), library: library, columns: 6)
+            .padding(24)
+            .frame(width: 1400)
+            .background(Color(nsColor: .windowBackgroundColor))
+        let fitting = NSHostingView(rootView: gallery).fittingSize
+        guard let rep = render(gallery, size: fitting, wait: 0.5) else { return 1 }
+        write(rep, to: options.out.appendingPathComponent("photo-library.png"))
+        print("✓ photo-library")
+
+        let size = options.sizes[0]
+        for (n, photo) in library.photos.prefix(3).enumerated() {
+            state.applyStyle(options.styles?.first ?? "minimal", animated: false)
+            let photoPath = library.url(of: photo).path
+            state.styles.update(state.styles.activeID) { $0.customWallpaperPath = photoPath }
+            let scene = SnapshotScene(style: state.styles.active, size: size).injecting(state)
+            guard let rep = render(scene, size: size, wait: options.wait) else { return 1 }
+            write(rep, to: options.out.appendingPathComponent("photo-home-\(n + 1).png"))
+            print("✓ photo-home-\(n + 1)  \(photo.credit ?? "")")
+        }
+        return 0
+    }
 
     /// A new AppState over a private, empty data folder (optionally seeded with the user's files).
     private static func freshState(fromUser: Bool) -> AppState {
@@ -623,11 +862,109 @@ enum SnapshotTool {
             case "--wait": guard let v = value(), let t = Double(v) else { return nil }; o.wait = t
             case "--from-user": o.fromUser = true
             case "--picker": o.picker = true
+            case "--editing": o.editing = true
+            case "--colors": o.colorSheet = true
+            case "--layout": o.layoutSheet = true
+            case "--widget-sizes": o.widgetSizes = true
+            case "--photos": guard let v = value() else { return nil }; o.photos = URL(fileURLWithPath: v, isDirectory: true)
             default: return nil
             }
             i += 1
         }
         return o
+    }
+}
+
+/// Busy cells tinted red (stronger = busier), subject cells outlined.
+private struct BusyOverlay: View {
+    let busy: BusyMap
+    let metrics: HomeGridMetrics
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<(busy.columns * busy.rows), id: \.self) { i in
+                let c = busy.cost[i]
+                let f = metrics.frame(CellRect(col: i % busy.columns, row: i / busy.columns, w: 1, h: 1))
+                if c >= 0.45 {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.red.opacity(c >= BusyMap.subject ? 0.28 : (c - 0.4) * 0.4))
+                        .overlay { if c >= BusyMap.subject { RoundedRectangle(cornerRadius: 6).strokeBorder(.red, lineWidth: 2) } }
+                        .frame(width: f.width, height: f.height)
+                        .offset(x: f.minX, y: f.minY)
+                }
+            }
+        }
+    }
+}
+
+/// The composer's view of the photo: light cells tinted yellow, mass cells blue,
+/// subject cells outlined.
+private struct MassLightOverlay: View {
+    let map: WallpaperMap
+    let metrics: HomeGridMetrics
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            ForEach(0..<(map.columns * map.rows), id: \.self) { i in
+                let f = metrics.frame(CellRect(col: i % map.columns, row: i / map.columns, w: 1, h: 1))
+                let light = map.light[i], mass = map.mass[i]
+                RoundedRectangle(cornerRadius: 6)
+                    .fill(light > 0.3 ? Color.yellow.opacity(light * 0.35) : Color.blue.opacity(mass * 0.3))
+                    .overlay { if map.subject[i] { RoundedRectangle(cornerRadius: 6).strokeBorder(.red, lineWidth: 2) } }
+                    .frame(width: f.width, height: f.height)
+                    .offset(x: f.minX, y: f.minY)
+            }
+        }
+    }
+}
+
+/// A photo with its analysis drawn on top: busy cells shaded red, quiet ones
+/// left clear, Vision's subjects outlined, then palette and mood below.
+private struct AnalysisTile: View {
+    let photo: LibraryPhoto
+    let analysis: PhotoAnalysis
+    let preview: URL
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Color.clear.frame(width: 420, height: 263)
+                .overlay {
+                    if let image = NSImage(contentsOf: preview) { Image(nsImage: image).resizable() }
+                }
+                .overlay {
+                    GeometryReader { geo in
+                        let cw = geo.size.width / CGFloat(PhotoAnalysis.columns)
+                        let ch = geo.size.height / CGFloat(PhotoAnalysis.rows)
+                        ForEach(0..<(PhotoAnalysis.columns * PhotoAnalysis.rows), id: \.self) { i in
+                            let v = analysis.interest[i]
+                            Rectangle()
+                                .fill(v < 0.35 ? Color.green.opacity(0.18) : Color.red.opacity(0.15 + v * 0.35))
+                                .frame(width: cw - 1, height: ch - 1)
+                                .offset(x: CGFloat(i % PhotoAnalysis.columns) * cw, y: CGFloat(i / PhotoAnalysis.columns) * ch)
+                        }
+                        ForEach(Array(analysis.subjects.enumerated()), id: \.offset) { _, r in
+                            Rectangle().strokeBorder(.yellow, lineWidth: 2)
+                                .frame(width: r.width * geo.size.width, height: r.height * geo.size.height)
+                                .offset(x: r.minX * geo.size.width, y: r.minY * geo.size.height)
+                        }
+                    }
+                }
+                .clipShape(RoundedRectangle(cornerRadius: 8))
+            HStack(spacing: 4) {
+                ForEach(analysis.palette, id: \.self) { hex in
+                    RoundedRectangle(cornerRadius: 3).fill(Color(hex: hex) ?? .gray).frame(width: 26, height: 16)
+                }
+                Spacer()
+                Text(String(format: "lum %.2f · quiet %.0f%%", analysis.luminance, analysis.quietShare * 100))
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            HStack {
+                Text(photo.photographer ?? "Photo").font(.caption.weight(.semibold))
+                Spacer()
+                Text(analysis.mood.map(\.rawValue).joined(separator: " · ")).font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 420)
     }
 }
 

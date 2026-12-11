@@ -206,11 +206,11 @@ struct NotesWidget: View {
 
     var body: some View {
         if native {
-            NoteNative(text: home.binding(widget.id, "text"), size: widget.size,
+            NoteNative(text: home.binding(widget.id, "text"), size: widget.size.design,
                        fontSize: CGFloat(Double(widget.string("fontSize", "14")) ?? 14),
                        handwritten: widget.string("hand") == "1")
         } else {
-        NoteContent(text: home.binding(widget.id, "text"), size: widget.size,
+        NoteContent(text: home.binding(widget.id, "text"), size: widget.size.design,
                     fontSize: CGFloat(Double(widget.string("fontSize", "14")) ?? 14),
                     handwritten: widget.string("hand") == "1")
         }
@@ -250,7 +250,7 @@ struct NoteContent: View {
             .mask(LinearGradient(stops: [.init(color: .black, location: 0.8), .init(color: .black.opacity(0.15), location: 1)],
                                  startPoint: .top, endPoint: .bottom))
                 if text.isEmpty {
-                    Text(size == .small ? "Jot it down…" : "Jot down a thought, a number, a plan…")
+                    Text(size == .small.design ? "Jot it down…" : "Jot down a thought, a number, a plan…")
                         .font(font)
                         .foregroundStyle(theme.m3.onSurfaceVariant.opacity(0.7))
                         .padding(.leading, 5)
@@ -274,7 +274,7 @@ struct TodoWidget: View {
     var body: some View {
         if native {
             TodoNative(title: widget.string("title", "To-Do").isEmpty ? "To-Do" : widget.string("title", "To-Do"),
-                       items: items, hideDone: widget.bool("hideDone", false), size: widget.size,
+                       items: items, hideDone: widget.bool("hideDone", false), size: widget.size.design,
                        toggle: toggle, delete: delete, add: add, clearDone: clearDone)
         } else {
         TodoContent(title: widget.string("title", "To-Do").isEmpty ? "To-Do" : widget.string("title", "To-Do"),
@@ -352,7 +352,7 @@ struct RemindersWidget: View {
 
     var body: some View {
         if native && service.hasReminders {
-            RemindersNative(reminders: service.reminders, size: widget.size, completing: completing, complete: complete)
+            RemindersNative(reminders: service.reminders, size: widget.size.design, completing: completing, complete: complete)
                 .task { service.refreshStatus(); service.refreshReminders() }
         } else {
             classic

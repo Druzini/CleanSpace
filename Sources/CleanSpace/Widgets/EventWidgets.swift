@@ -254,7 +254,7 @@ struct CalendarWidget: View {
     }
 
     var body: some View {
-        CalendarContent(state: state, size: widget.size, now: now,
+        CalendarContent(state: state, size: widget.size.design, now: now,
                         showMonth: widget.bool("month", false), showGoogleHint: !service.hasGoogleCalendar,
                         requestAccess: { Task { await service.requestCalendar() } })
             .task {
@@ -404,17 +404,13 @@ struct CalendarContent: View {
         }
     }
 
-    /// As many of the first `limit` events as fit the height: day headers take room
-    /// too, so a fixed count can run past the bottom of the widget.
+    /// Every event in the agenda's days, filling the widget and scrolling past it.
+    /// (`limit` was the old fixed count; the list now grows with the widget.)
     @ViewBuilder private func list(_ agenda: CalendarAgenda, limit: Int) -> some View {
         if agenda.isEmpty {
             freeDay(agenda, compact: false)
         } else {
-            ViewThatFits(in: .vertical) {
-                ForEach((1...max(1, limit)).reversed(), id: \.self) { count in
-                    rows(agenda, limit: count)
-                }
-            }
+            GoogleScroll { rows(agenda, limit: Int.max) }
         }
     }
 

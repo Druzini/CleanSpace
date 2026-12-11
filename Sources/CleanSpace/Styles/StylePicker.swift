@@ -23,8 +23,9 @@ final class StylePickerController {
         self.panel = panel
         let host = NSHostingView(rootView: StylePickerStrip(
             choose: { [weak self] id in
-                self?.hide()
+                // Switch first: a style already previewed is on screen, so it lands without a second animation.
                 self?.state.applyStyle(id)
+                self?.hide()
             },
             edit: { [weak self] in
                 self?.hide()
@@ -34,10 +35,17 @@ final class StylePickerController {
         ).injecting(state))
         host.sizingOptions = []
         panel.contentView = host
+        host.layoutSubtreeIfNeeded()
         let size = host.fittingSize
         if let screen = NSScreen.screens.first {
-            panel.setFrame(NSRect(x: screen.frame.midX - size.width / 2, y: anchorY() + 10,
-                                  width: size.width, height: size.height).integral, display: false)
+            // Above the Dock, but always whole on screen: the Dock's top can be
+            // stale (mid-animation, hidden, not measured yet).
+            let anchor = anchorY()
+            let y = min(max(anchor + 10, screen.frame.minY + 12), screen.frame.maxY - size.height - 12)
+            let frame = NSRect(x: screen.frame.midX - size.width / 2, y: y,
+                               width: size.width, height: size.height).integral
+            Log.style.notice("picker: anchor \(Int(anchor)) size \(Int(size.width))x\(Int(size.height)) at y \(Int(frame.minY)) on \(Int(screen.frame.height))")
+            panel.setFrame(frame, display: false)
         }
         onVisibilityChange(true)
         panel.alphaValue = 0
@@ -47,6 +55,7 @@ final class StylePickerController {
 
     func hide() {
         guard let panel, panel.isVisible else { return }
+        state.styles.preview(nil)
         panel.orderOut(nil)
         onVisibilityChange(false)
     }
@@ -115,6 +124,12 @@ struct StylePickerStrip: View {
         .onAppear {
             highlighted = styles.styles.firstIndex { $0.id == styles.activeID } ?? 0
             focused = true
+        }
+        // Live preview: once the highlight rests on a style, the desktop behind shows it.
+        .task(id: highlighted) {
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled, styles.styles.indices.contains(highlighted) else { return }
+            styles.preview(styles.styles[highlighted].id)
         }
         .onKeyPress(.leftArrow) { move(-1); return .handled }
         .onKeyPress(.rightArrow) { move(1); return .handled }

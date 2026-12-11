@@ -396,18 +396,18 @@ struct WeatherWidget: View {
         Group {
             switch loader.phase {
             case .loading where native:
-                WeatherNative(report: .sample(fahrenheit: fahrenheit), size: widget.size).redacted(reason: .placeholder)
+                WeatherNative(report: .sample(fahrenheit: fahrenheit), size: widget.size.design).redacted(reason: .placeholder)
             case .loading:
-                WeatherContent(report: .sample(fahrenheit: fahrenheit), size: widget.size, stale: false)
+                WeatherContent(report: .sample(fahrenheit: fahrenheit), size: widget.size.design, stale: false)
                     .redacted(reason: .placeholder)
             case .failed(let failure):
                 WeatherFailureView(failure: failure,
                                    retry: { Task { await loader.load(source, fahrenheit: fahrenheit) } },
                                    useLocation: { location.requestAccess() })
             case .loaded(let report) where native:
-                WeatherNative(report: report, size: widget.size)
+                WeatherNative(report: report, size: widget.size.design)
             case .loaded(let report):
-                WeatherContent(report: report, size: widget.size, stale: loader.isStale,
+                WeatherContent(report: report, size: widget.size.design, stale: loader.isStale,
                                locationHint: source == .automatic && location.canAsk ? { location.requestAccess() } : nil)
             }
         }

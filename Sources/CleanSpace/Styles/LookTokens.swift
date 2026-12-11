@@ -13,15 +13,25 @@ struct LookTokens {
     let look: WidgetLook
     let accent: Color
     let wallpaperIsLight: Bool
+    /// The top of the wallpaper, behind the headline.
+    let topIsLight: Bool
 
     init(style: Style) {
         look = style.look
         accent = style.accent
-        if let path = style.customWallpaperPath {
-            wallpaperIsLight = (WallpaperCache.luminance(path) ?? 0) * (1 - style.dim) > 0.6
-        } else {
-            wallpaperIsLight = style.wallpaper.isLight && style.dim < 0.3
+        if let derived = style.derivedColors {
+            wallpaperIsLight = derived.isLight
+            topIsLight = derived.topIsLight
+            return
         }
+        let light: Bool
+        if let path = style.customWallpaperPath {
+            light = (WallpaperCache.luminance(path) ?? 0) * (1 - style.dim) > 0.6
+        } else {
+            light = style.wallpaper.isLight && style.dim < 0.3
+        }
+        wallpaperIsLight = light
+        topIsLight = light
     }
 
     /// Color scheme for content on widgets and the Dock.
@@ -36,7 +46,7 @@ struct LookTokens {
     var isLightSurface: Bool { scheme == .light }
 
     /// Text drawn straight on the wallpaper (headline).
-    var headline: Color { wallpaperIsLight ? Color.black.opacity(0.74) : .white }
+    var headline: Color { topIsLight ? Color.black.opacity(0.74) : .white }
 
     var cornerRadius: CGFloat { look == .frost ? 20 : 22 }
     static let padding: CGFloat = 14

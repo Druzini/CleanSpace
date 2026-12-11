@@ -60,6 +60,12 @@ final class AppState: ObservableObject {
     var openSettings: () -> Void = {}
     var runSetup: () -> Void = {}
     var openStylePicker: () -> Void = {}
+
+    /// The pencil beside the Dock: Settings, straight into the current style's editor.
+    func openStyleEditor() {
+        SettingsRouter.shared.openStyle(styles.activeID)
+        openSettings()
+    }
     var openCommandBar: () -> Void = {}
 
     /// Off for tools like `--snapshot` that must never change the Mac's settings.
@@ -68,19 +74,53 @@ final class AppState: ObservableObject {
     /// Switches the whole environment. Everything visual is drawn by CleanSpace,
     /// so this is one animated SwiftUI update plus a couple of cheap system calls.
     func applyStyle(_ id: String, animated: Bool = true) {
-        let started = Date()
+        pendingSwitch += 1
+        // Animated: the home screen moves first, the way the picker's preview does,
+        // and the heavier part (Dock, menu bar, live widgets) lands once it has
+        // settled. Doing both in one frame drops the animation's first frames,
+        // worst when a menu is still closing.
+        if animated, styles.shownID != id {
+            let token = pendingSwitch
+            DispatchQueue.main.async { [self] in
+                guard token == pendingSwitch else { return }
+                StyleTiming.begin(id)
+                styles.preview(id)
+                DispatchQueue.main.asyncAfter(deadline: .now() + styles.transition.duration + 0.05) { [self] in
+                    guard token == pendingSwitch else { return }
+                    commitStyle(id, animated: true)
+                }
+            }
+            return
+        }
+        StyleTiming.begin(id)
+        commitStyle(id, animated: animated)
+    }
+
+    /// Bumped by every switch request, so a staged switch overtaken by a newer one is dropped.
+    private var pendingSwitch = 0
+
+    private func commitStyle(_ id: String, animated: Bool) {
+        var t = CACurrentMediaTime()
+        func lap(_ name: String) {
+            let now = CACurrentMediaTime()
+            StyleTiming.part(name, (now - t) * 1000)
+            t = now
+        }
+        styles.prepareTransition(to: id, animated: animated)
         styles.setActive(id)
-        let change = {
-            self.home.activate(styleID: id)
-            self.dock.activate(styleID: id)
-        }
+        lap("setActive")
+        // The home screen fades between its pages by itself; wrapping its data
+        // change in an animation would make SwiftUI rebuild every widget.
+        home.activate(styleID: id)
+        lap("home")
         if animated {
-            withAnimation(.easeInOut(duration: 0.35), change)
+            withAnimation(.easeInOut(duration: 0.35)) { dock.activate(styleID: id) }
         } else {
-            change()
+            dock.activate(styleID: id)
         }
+        lap("dock")
         applySystemSide()
-        Log.style.info("style \(id, privacy: .public) applied in \(Int(Date().timeIntervalSince(started) * 1000)) ms")
+        lap("system")
     }
 
     /// The parts of a style that live outside CleanSpace's own windows.
@@ -105,6 +145,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let setup = SetupWindowController()
     private let settingsWindow = SettingsWindowController()
     private var styleEdits: AnyCancellable?
+    private var wallpaperEdits: AnyCancellable?
+    private var analysisObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Log.app.notice("launch: accessibility \(AXIsProcessTrusted() ? "trusted" : "missing", privacy: .public)")
@@ -147,6 +189,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.settingsWindow.show(state: self.state)
         }
         state.runSetup = { [weak self] in self?.showSetup() }
+        if CommandLine.arguments.contains("--benchmark-styles") { StyleBenchmark.run(state) }
+        // Photos imported before the analysis existed (or by an older version) get analysed once.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(6))
+            await PhotoLibrary.shared.analyzeMissing()
+        }
+        // `--import-wallpapers=<folder>` adds a folder of photos to the wallpaper library.
+        if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--import-wallpapers=") }) {
+            let folder = URL(fileURLWithPath: (String(arg.dropFirst("--import-wallpapers=".count)) as NSString).expandingTildeInPath)
+            Task { @MainActor in
+                let r = await PhotoLibrary.shared.importFolder(folder)
+                NSLog("CleanSpace: imported wallpapers: \(r.added) added, \(r.duplicates) duplicates, \(r.failed) failed")
+            }
+        }
         // `--open-settings[=pane]` opens Settings at launch (for development and screenshots).
         if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--open-settings") }) {
             let name = arg.split(separator: "=").dropFirst().first.map(String.init) ?? ""
@@ -161,6 +217,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Editing the active style in Settings applies live.
         styleEdits = state.styles.$styles.dropFirst().debounce(for: .milliseconds(150), scheduler: RunLoop.main)
             .sink { [weak self] _ in self?.state.applySystemSide() }
+
+        // A new photo for a style: lay its widgets out around the photo.
+        var photoChanges = PhotoChanges(state.styles.styles)
+        wallpaperEdits = state.styles.$styles.dropFirst().receive(on: RunLoop.main).sink { [weak self] styles in
+            for id in photoChanges.changed(in: styles) { self?.state.home.compose(styleID: id) }
+        }
+        analysisObserver = NotificationCenter.default.addObserver(forName: PhotoAnalysisIndex.didChange, object: nil,
+                                                                  queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.state.home.analysisArrived() }
+        }
+        // Analyses already on disk: compose what was waiting since before this build.
+        state.home.analysisArrived()
 
         state.applyStyle(state.styles.activeID, animated: false)
 

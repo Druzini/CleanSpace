@@ -7,3 +7,4 @@ build/
 # Google OAuth client files hold a secret
 client_secret*.json
 Config/google-client.json
+.superpowers/

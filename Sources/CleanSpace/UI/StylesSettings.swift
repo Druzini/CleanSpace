@@ -7,9 +7,11 @@ struct StylesSettings: View {
     @EnvironmentObject private var home: HomeStore
     @EnvironmentObject private var state: AppState
     @State private var selection: String?
+    @State private var path: [String] = []
+    @ObservedObject private var router = SettingsRouter.shared
 
     var body: some View {
-        NavigationStack {
+        NavigationStack(path: $path) {
             Form {
                 SettingsPaneHeader(pane: .styles)
                 Section {
@@ -56,6 +58,8 @@ struct StylesSettings: View {
                         }
                 }
             }
+        .onAppear(perform: openRequestedStyle)
+        .onChange(of: router.styleID) { _, _ in openRequestedStyle() }
         }
     }
 
@@ -63,6 +67,13 @@ struct StylesSettings: View {
         guard let source = selection, let newID = styles.duplicate(source) else { return }
         home.copyLayout(from: source, to: newID)
         selection = newID
+    }
+
+    /// Opens the style the pencil (or anything else) asked for.
+    private func openRequestedStyle() {
+        guard let id = router.styleID else { return }
+        router.styleID = nil
+        path = [id]
     }
 
     private func deleteSelected() {
@@ -109,10 +120,35 @@ private struct StyleEditor: View {
                 Picker("Scene", selection: $style.wallpaper) {
                     ForEach(BuiltInWallpaper.allCases) { Text($0.title).tag($0) }
                 }
-                .disabled(style.customWallpaperPath != nil)
+                .disabled(style.customWallpaperPath != nil || style.gradient != nil)
+                HStack {
+                    Menu(style.gradient == nil ? "Gradient" : "Gradient: On") {
+                        ForEach(GradientWallpaper.presets, id: \.name) { preset in
+                            Button(preset.name) { useGradient(preset.gradient) }
+                        }
+                        if let path = style.customWallpaperPath, let analysis = PhotoLibrary.shared.analysis(atPath: path) {
+                            Divider()
+                            Button("From This Photo's Colors") { useGradient(.from(analysis)) }
+                        }
+                        if style.gradient != nil {
+                            Divider()
+                            Button("No Gradient") { style.gradient = nil }
+                        }
+                    }
+                    .fixedSize()
+                    if style.gradient != nil {
+                        Button("Shuffle") { style.gradient?.seed = Int.random(in: 1...9999) }
+                        Spacer()
+                        Toggle("Slow motion", isOn: Binding(get: { style.gradient?.animated ?? false },
+                                                            set: { style.gradient?.animated = $0 }))
+                    } else {
+                        Spacer()
+                    }
+                }
                 HStack {
                     if let path = style.customWallpaperPath {
-                        Text(URL(fileURLWithPath: path).lastPathComponent).lineLimit(1).truncationMode(.middle)
+                        Text(PhotoLibrary.shared.photo(atPath: path)?.credit ?? URL(fileURLWithPath: path).lastPathComponent)
+                            .lineLimit(1).truncationMode(.middle)
                         Spacer()
                         Button("Use Built-in Scene") { style.customWallpaperPath = nil }
                     } else {
@@ -120,6 +156,9 @@ private struct StyleEditor: View {
                     }
                     Button("Choose Image…") { chooseImage() }
                 }
+                PhotoGallery(selectedPath: Binding(get: { style.customWallpaperPath },
+                                                   set: { style.customWallpaperPath = $0; if $0 != nil { style.gradient = nil } }),
+                             useColors: { useGradient(.from($0)) })
                 LabeledContent("Dim") { Slider(value: $style.dim, in: 0...0.6) }
             }
 
@@ -128,9 +167,18 @@ private struct StyleEditor: View {
                     ForEach(WidgetLook.allCases) { Text($0.title).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                if style.derivedColors != nil {
+                    Toggle("Accent from the wallpaper", isOn: Binding(
+                        get: { style.manualAccent != true },
+                        set: { auto in
+                            if !auto { style.accentHex = style.accent.hexString }
+                            style.manualAccent = auto ? nil : true
+                        }))
+                }
                 ColorPicker("Accent", selection: Binding(
                     get: { style.accent },
-                    set: { style.accentHex = $0.hexString }), supportsOpacity: false)
+                    set: { style.accentHex = $0.hexString; style.manualAccent = style.derivedColors == nil ? nil : true }),
+                    supportsOpacity: false)
                 Picker("Font", selection: $style.font) {
                     ForEach(StyleFont.allCases) { Text($0.title).tag($0) }
                 }
@@ -146,7 +194,10 @@ private struct StyleEditor: View {
                 .pickerStyle(.segmented)
                 Toggle("Hide the menu bar (shows when you point at the top)", isOn: $style.hideMenuBar)
                 if style.id == styles.activeID {
-                    Button("Reset Widgets to This Style's Default") { home.resetToPreset() }
+                    HStack {
+                        Button("Reset Widgets to This Style's Default") { home.resetToPreset() }
+                        Button("Arrange Around the Wallpaper") { home.arrangeAroundWallpaper() }
+                    }
                 }
             }
 
@@ -181,12 +232,26 @@ private struct StyleEditor: View {
         .formStyle(.grouped)
     }
 
+    /// A gradient replaces the photo (the photo stays in the library).
+    private func useGradient(_ gradient: GradientWallpaper) {
+        style.customWallpaperPath = nil
+        style.gradient = gradient
+    }
+
     private func chooseImage() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
         guard panel.runModal() == .OK, let url = panel.url else { return }
         style.customWallpaperPath = url.path
+        style.gradient = nil
+        // Copy it into the library, so it's analysed and keeps working if the original moves.
+        Task {
+            let library = PhotoLibrary.shared
+            if let photo = await library.importFile(url) {
+                style.customWallpaperPath = library.url(of: photo).path
+            }
+        }
     }
 
     private func pickBlockedApps() {

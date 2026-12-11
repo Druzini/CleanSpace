@@ -139,7 +139,7 @@ struct GoogleTasksWidget: View {
     @Environment(\.widgetTheme) private var theme
     @Environment(\.nativeLook) private var native
 
-    private var compact: Bool { widget.size.h <= 2 && widget.size.w <= 2 }
+    private var compact: Bool { widget.size.design.h <= 2 && widget.size.design.w <= 2 }
 
     var body: some View {
         Group {
@@ -151,7 +151,7 @@ struct GoogleTasksWidget: View {
                 }
             case .loading:
                 if native {
-                    GoogleTasksNative(tasks: GoogleTasksWidget.sample, size: widget.size).redacted(reason: .placeholder)
+                    GoogleTasksNative(tasks: GoogleTasksWidget.sample, size: widget.size.design).redacted(reason: .placeholder)
                 } else {
                     list(GoogleTasksWidget.sample).redacted(reason: .placeholder)
                 }
@@ -162,7 +162,7 @@ struct GoogleTasksWidget: View {
                 }
             case .ready(let tasks):
                 if native {
-                    GoogleTasksNative(tasks: tasks, size: widget.size, toggle: store.toggle, add: store.add)
+                    GoogleTasksNative(tasks: tasks, size: widget.size.design, toggle: store.toggle, add: store.add)
                 } else {
                     list(tasks)
                 }
@@ -177,7 +177,7 @@ struct GoogleTasksWidget: View {
     private func list(_ tasks: [GoogleTask]) -> some View {
         let open = tasks.filter { !$0.done }
         let done = tasks.count - open.count
-        let shown = Array(tasks.prefix(12))
+        let shown = tasks
         return VStack(alignment: .leading, spacing: 8) {
             M3Header(title: "Tasks", symbol: "checkmark.circle") {
                 if !tasks.isEmpty { ProgressBadge(done: done, total: tasks.count) }
@@ -185,7 +185,7 @@ struct GoogleTasksWidget: View {
             if tasks.isEmpty || open.isEmpty {
                 ListDoneState(allDone: !tasks.isEmpty, compact: compact)
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
+                GoogleScroll {
                     VStack(spacing: 2) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { i, task in
                             ChecklistRow(title: task.title, detail: detail(task), detailColor: overdue(task) ? .red : nil,
@@ -236,7 +236,7 @@ struct DriveWidget: View {
     @Environment(\.widgetTheme) private var theme
     @Environment(\.nativeLook) private var native
 
-    private var compact: Bool { widget.size.h <= 2 && widget.size.w <= 2 }
+    private var compact: Bool { widget.size.design.h <= 2 && widget.size.design.w <= 2 }
 
     var body: some View {
         Group {
@@ -248,7 +248,7 @@ struct DriveWidget: View {
                 }
             case .loading:
                 if native {
-                    DriveNative(snapshot: DriveWidget.sample, size: widget.size).redacted(reason: .placeholder)
+                    DriveNative(snapshot: DriveWidget.sample, size: widget.size.design).redacted(reason: .placeholder)
                 } else {
                     content(DriveWidget.sample).redacted(reason: .placeholder)
                 }
@@ -258,7 +258,7 @@ struct DriveWidget: View {
                     WidgetEmptyState(symbol: "wifi.exclamationmark", title: message, actionTitle: "Retry", action: store.refresh)
                 }
             case .ready(let snapshot):
-                if native { DriveNative(snapshot: snapshot, size: widget.size) } else { content(snapshot) }
+                if native { DriveNative(snapshot: snapshot, size: widget.size.design) } else { content(snapshot) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -294,12 +294,10 @@ struct DriveWidget: View {
             if s.files.isEmpty {
                 WidgetEmptyState(symbol: "doc", title: "No recent files")
             } else {
-                ViewThatFits(in: .vertical) {
-                    ForEach((1...min(6, s.files.count)).reversed(), id: \.self) { n in
-                        VStack(spacing: 2) {
-                            ForEach(Array(s.files.prefix(n).enumerated()), id: \.element.id) { i, f in
-                                fileRow(f).m3Row(first: i == 0, last: i == n - 1)
-                            }
+                GoogleScroll {
+                    VStack(spacing: 2) {
+                        ForEach(Array(s.files.enumerated()), id: \.element.id) { i, f in
+                            fileRow(f).m3Row(first: i == 0, last: i == s.files.count - 1)
                         }
                     }
                 }

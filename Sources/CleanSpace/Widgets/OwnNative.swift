@@ -142,7 +142,7 @@ struct NoteNative: View {
                     .scrollContentBackground(.hidden).scrollIndicators(.never)
                     .padding(.horizontal, -5)
                 if text.isEmpty {
-                    Text(size == .small ? "Jot it down…" : "Jot down a thought, a number, a plan…")
+                    Text(size == .small.design ? "Jot it down…" : "Jot down a thought, a number, a plan…")
                         .font(.system(size: fontSize)).foregroundStyle(theme.m3.onSurfaceVariant.opacity(0.7))
                         .allowsHitTesting(false)
                 }
@@ -182,7 +182,7 @@ struct InboxNative: View {
             } else {
                 GoogleScroll {
                     VStack(spacing: 6) {
-                        ForEach(items.prefix(12)) { row($0) }
+                        ForEach(items) { row($0) }
                     }
                 }
             }
