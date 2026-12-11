@@ -61,6 +61,7 @@ enum Composer {
             let item = plan[i]
             var w = WidgetInstance(id: item.id ?? UUID(), kind: item.kind, col: r.col, row: r.row,
                                    size: WidgetSize(w: r.w, h: r.h), config: item.config)
+            w.sizeLocked = item.locked
             w.reanchor(columns: map.columns, rows: map.rows)
             return w
         }
@@ -197,6 +198,7 @@ enum Composer {
 
     /// The plan's own sizes first, then the other sizes the widget supports.
     private static func sizes(for item: PlannedWidget) -> [WidgetSize] {
+        if item.locked, let size = item.sizes.first { return [size] }
         var seen = Set<WidgetSize>()
         return (item.sizes + item.kind.sizes).filter { seen.insert($0).inserted }
     }
@@ -259,7 +261,9 @@ enum Composer {
     private static func leftoverCost(map: WallpaperMap, busy: BusyMap) -> BusyMap {
         var cost = busy
         for i in cost.cost.indices {
-            let open = map.subject[i] ? BusyMap.subject + 0.1 : 0
+            // The subject and strong light are as off-limits for leftovers as for the shape;
+            // when there's truly no room, light is the lesser evil.
+            let open = map.subject[i] ? BusyMap.subject + 0.1 : map.light[i] > lightLimit ? BusyMap.subject + 0.05 : 0
             cost.cost[i] = min(1, max(cost.cost[i], map.light[i], open, (1 - map.mass[i]) * 0.6))
         }
         return cost

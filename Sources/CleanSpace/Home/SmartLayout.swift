@@ -18,6 +18,8 @@ struct PlannedWidget {
     var config: [String: String] = [:]
     /// Keeps an existing widget's identity (and so its state) when re-arranging.
     var id: UUID? = nil
+    /// The user chose this size: only `sizes[0]` may be used, and the widget stays locked.
+    var locked = false
 }
 
 // MARK: - Where it's quiet
@@ -115,6 +117,7 @@ enum SmartLayout {
             guard let best else { continue }
             var w = WidgetInstance(id: item.id ?? UUID(), kind: item.kind, col: best.rect.col, row: best.rect.row,
                                    size: best.size, config: item.config)
+            w.sizeLocked = item.locked
             w.reanchor(columns: columns, rows: rows)
             placed.append(w)
         }
@@ -126,7 +129,8 @@ enum SmartLayout {
                               placed: [WidgetInstance], columns: Int, rows: Int) -> Double {
         // 1. The wallpaper: calm is good; covering the subject is a last resort.
         var s = cost.mean * 2 + max(0, cost.max - 0.5) * 2
-        if cost.max >= BusyMap.subject { s += 10 }
+        // Graded, so a spot marked a little above the line (strong light) still beats the subject itself.
+        if cost.max >= BusyMap.subject { s += 10 + (cost.max - BusyMap.subject) * 50 }
         // 2. A smaller size than wanted costs a little, so a calm big spot wins.
         s += Double(sizeRank) * 0.35
         // 3. Widgets live along the edges and in the corners, leaving the middle to the picture.
@@ -185,7 +189,8 @@ enum SmartLayout {
             let smaller = w.kind.sizes.filter { $0.w * $0.h < w.size.w * w.size.h }
                 .sorted { $0.w * $0.h > $1.w * $1.h }
             return PlannedWidget(kind: w.kind, importance: w.id == hero ? .hero : .secondary,
-                                 sizes: [w.size] + smaller, config: w.config, id: w.id)
+                                 sizes: w.sizeLocked ? [w.size] : [w.size] + smaller, config: w.config, id: w.id,
+                                 locked: w.sizeLocked)
         }
     }
 }

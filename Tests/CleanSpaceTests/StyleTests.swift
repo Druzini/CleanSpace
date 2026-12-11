@@ -94,6 +94,66 @@ struct StyleStoreTests {
         }
     }
 
+    // MARK: Sizes the user chose
+
+    @Test func arrangeKeepsAStretchedSize() throws {
+        let file = tempURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let home = photoHome(file)
+        home.mapProvider = forest(home)
+        let count = home.widgets.count
+        let first = try #require(home.widgets.first)
+        home.beginEdit(first.id)
+        #expect(home.updateEdit(to: CellRect(col: first.col, row: first.row, w: 10, h: 6)))
+        home.endEdit()
+        #expect(home.widgets.first { $0.id == first.id }!.sizeLocked)
+        home.arrangeAroundWallpaper()
+        #expect(home.widgets.count == count)
+        #expect(home.widgets.first { $0.id == first.id }?.size == WidgetSize(w: 10, h: 6))
+    }
+
+    @Test func smallerDisplayKeepsLockedWidgets() {
+        let file = tempURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let home = HomeStore(fileURL: file)
+        var a = WidgetInstance(kind: .mail, col: 0, row: 0, size: WidgetSize(w: 16, h: 10)); a.sizeLocked = true
+        var b = WidgetInstance(kind: .tasks, col: 16, row: 0, size: WidgetSize(w: 16, h: 10)); b.sizeLocked = true
+        home.updateGrid(columns: 36, rows: 20)
+        home.widgets = [a, b]
+        home.updateGrid(columns: 20, rows: 12)
+        #expect(Set(home.widgets.map(\.id)) == [a.id, b.id])
+        #expect(LayoutPushTests.noOverlaps(home.widgets))
+        #expect(home.widgets.allSatisfy { HomeGrid.fits($0.rect, columns: 20, rows: 12) })
+    }
+
+    @Test func resetClearsLocks() throws {
+        let file = tempURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let home = photoHome(file)
+        let first = try #require(home.widgets.first)
+        home.setSize(first.id, to: .large)
+        #expect(home.widgets.contains { $0.sizeLocked })
+        home.resetToPreset()
+        #expect(!home.widgets.contains { $0.sizeLocked })
+    }
+
+    @Test func sizeMenuLocks() throws {
+        let file = tempURL()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let home = photoHome(file)
+        let first = try #require(home.widgets.first { $0.size != .large })
+        home.setSize(first.id, to: .large)
+        let after = try #require(home.widgets.first { $0.id == first.id })
+        #expect(after.size == .large)
+        #expect(after.sizeLocked)
+    }
+
+    @Test func lockedFlagIsOptionalInTheFile() throws {
+        let old = #"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","kind":"clock","col":0,"row":0,"size":{"w":4,"h":4},"config":{},"anchorX":"start","anchorY":"start","offsetX":0,"offsetY":0}"#
+        let w = try JSONDecoder().decode(WidgetInstance.self, from: Data(old.utf8))
+        #expect(!w.sizeLocked)
+    }
+
     @Test func choosingAPhotoComposesThatStyle() {
         let file = tempURL()
         defer { try? FileManager.default.removeItem(at: file) }

@@ -113,6 +113,39 @@ struct CompositionTests {
         #expect(result.widgets.allSatisfy { HomeGrid.fits($0.rect, columns: 24, rows: 12) })
     }
 
+    /// A widget the user stretched to 13×9 keeps that size, or the composition gives up.
+    @Test func compositionKeepsALockedHugeWidget() {
+        let map = WallpaperMap.inOldCells(columns: 18, rows: 10,
+                                          mass: { c, _ in c < 4 || c >= 14 ? 0.9 : 0.1 },
+                                          light: { c, _ in (7...10).contains(c) ? 0.9 : 0 })
+        let id = UUID()
+        var plan = Self.workPlan
+        plan.append(PlannedWidget(kind: .mail, importance: .secondary, sizes: [WidgetSize(w: 13, h: 9)], id: id, locked: true))
+        let busy = Self.empty(18, 10)
+        var seen = 0
+        for layout in [Composer.compose(plan, map: map, busy: busy)?.widgets, Composer.fallback(plan, map: map, busy: busy)] {
+            guard let layout, let huge = layout.first(where: { $0.id == id }) else { continue }
+            seen += 1
+            #expect(huge.size == WidgetSize(w: 13, h: 9))
+            #expect(huge.sizeLocked)
+            #expect(Self.noOverlaps(layout))
+        }
+        #expect(seen > 0, "the locked widget was placed somewhere")
+    }
+
+    /// Widgets that don't fit the shape stay off strong light too, when there's room elsewhere.
+    @Test func leftoversStayOffTheLight() throws {
+        let map = WallpaperMap.synthetic(columns: 36, rows: 20,
+                                         mass: { c, _ in c < 12 ? 0.9 : 0 },
+                                         light: { c, _ in (8..<12).contains(c) ? 0.62 : 0 })
+        let plan = (0..<9).map { i in
+            PlannedWidget(kind: WidgetKind.allCases[i], importance: i == 0 ? .hero : .secondary, sizes: [.medium])
+        }
+        let layout = try #require(Composer.compose(plan, map: map, busy: .empty(columns: 36, rows: 20))).widgets
+        #expect(layout.count == 9)
+        for w in layout { #expect(map.maxLight(w.rect) <= Composer.lightLimit, "\(w.kind) at \(w.rect) sits on light") }
+    }
+
     @Test func choosingIsFast() {
         let map = Self.forestMap()
         let clock = ContinuousClock()

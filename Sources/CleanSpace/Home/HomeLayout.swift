@@ -179,6 +179,14 @@ struct WidgetInstance: Codable, Identifiable, Hashable {
     var anchorY: AxisAnchor = .start
     var offsetX = 0
     var offsetY = 0
+    /// Stored only when true, so older files (and unlocked widgets) leave it out.
+    private var locked: Bool?
+    /// The user chose this size (stretched it or picked it in the Size menu):
+    /// Arrange and composition keep it.
+    var sizeLocked: Bool {
+        get { locked ?? false }
+        set { locked = newValue ? true : nil }
+    }
 
     init(id: UUID = UUID(), kind: WidgetKind, col: Int, row: Int, size: WidgetSize, config: [String: String] = [:]) {
         self.id = id
@@ -227,6 +235,7 @@ struct WidgetInstance: Codable, Identifiable, Hashable {
 
     private enum CodingKeys: String, CodingKey {
         case id, kind, col, row, size, config, anchorX, anchorY, offsetX, offsetY
+        case locked = "sizeLocked"
     }
 
     init(from decoder: Decoder) throws {
@@ -242,6 +251,7 @@ struct WidgetInstance: Codable, Identifiable, Hashable {
         anchorY = try c.decodeIfPresent(AxisAnchor.self, forKey: .anchorY) ?? .start
         offsetX = try c.decodeIfPresent(Int.self, forKey: .offsetX) ?? col
         offsetY = try c.decodeIfPresent(Int.self, forKey: .offsetY) ?? row
+        locked = try c.decodeIfPresent(Bool.self, forKey: .locked)
     }
 }
 
@@ -742,17 +752,39 @@ final class HomeStore: ObservableObject {
         return true
     }
 
-    /// Finishes the drag: anchors follow the new places, and the layout is now the user's.
+    /// Finishes the drag: anchors follow the new places, a stretched widget keeps
+    /// its new size from now on, and the layout is now the user's.
     func endEdit() {
         guard let start = editStart else { return }
+        let id = editID
         editStart = nil
         editID = nil
         guard widgets != start else { return }
         undoSnapshot = start
         var settled = widgets
         for i in settled.indices { settled[i].reanchor(columns: columns, rows: rows) }
+        if let i = settled.firstIndex(where: { $0.id == id }),
+           settled[i].size != start.first(where: { $0.id == id })?.size {
+            settled[i].sizeLocked = true
+        }
         widgets = settled
         markManual()
+    }
+
+    /// The Size menu: the widget takes `size` where it is, pushing neighbours like a
+    /// stretch, or moves to the first free spot; either way the size is locked.
+    func setSize(_ id: UUID, to size: WidgetSize) {
+        guard let w = widgets.first(where: { $0.id == id }) else { return }
+        beginEdit(id)
+        let target = CellRect(col: min(w.col, max(0, columns - size.w)), row: min(w.row, max(0, rows - size.h)),
+                              w: size.w, h: size.h)
+        let pushed = updateEdit(to: target)
+        endEdit()
+        if !pushed { resize(id, to: size) }
+        if let i = widgets.firstIndex(where: { $0.id == id }), widgets[i].size == size, !widgets[i].sizeLocked {
+            widgets[i].sizeLocked = true
+            scheduleSave()
+        }
     }
 
     /// Puts back the layout from before the last drag.

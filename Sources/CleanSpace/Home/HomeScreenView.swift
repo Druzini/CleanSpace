@@ -132,6 +132,8 @@ struct HomeScreenView: View {
     }
 
     @ViewBuilder private var desktopMenu: some View {
+        EditWidgetsButton()
+        Divider()
         Menu("Style") {
             ForEach(styles.styles) { s in
                 Button { state.applyStyle(s.id) } label: {
@@ -141,7 +143,6 @@ struct HomeScreenView: View {
         }
         Divider()
         Button("Add Widget…") { home.isEditing = true; home.showingGallery = true }
-        Button(home.isEditing ? "Done Editing" : "Edit Home Screen") { home.isEditing.toggle() }
         Divider()
         Button("All Apps") { state.openDrawer() }
         Button("Change Wallpaper…") {
@@ -218,10 +219,16 @@ private struct WidgetContainer: View {
         .popover(isPresented: $showConfig, arrowEdge: .trailing) {
             WidgetConfigView(widget: widget)
         }
+        // A long press anywhere on a widget starts editing, like the iPhone.
+        .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+            guard !isEditing else { return }
+            withAnimation(.easeOut(duration: 0.2)) { home.isEditing = true }
+        })
         .contextMenu {
-            Button("Edit Widget…") { showConfig = true }
+            EditWidgetsButton()
+            Divider()
+            Button("Widget Settings…") { showConfig = true }
             Menu("Size") { sizeButtons }
-            Button(isEditing ? "Done Editing" : "Edit Home Screen") { home.isEditing.toggle() }
             Divider()
             Button("Remove Widget", role: .destructive) { home.remove(widget.id) }
         }
@@ -330,13 +337,7 @@ private struct WidgetContainer: View {
     @ViewBuilder private var sizeButtons: some View {
         ForEach(widget.kind.sizes, id: \.self) { size in
             Button {
-                // The same pushing as a stretch; a full screen falls back to the first free spot.
-                home.beginEdit(widget.id)
-                let target = CellRect(col: Swift.min(widget.col, Swift.max(0, home.columns - size.w)),
-                                      row: Swift.min(widget.row, Swift.max(0, home.rows - size.h)), w: size.w, h: size.h)
-                let pushed = withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { home.updateEdit(to: target) }
-                home.endEdit()
-                if !pushed { home.resize(widget.id, to: size) }
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { home.setSize(widget.id, to: size) }
             } label: {
                 if size == widget.size { Label(size.name, systemImage: "checkmark") } else { Text(size.name) }
             }
@@ -573,6 +574,24 @@ private struct GridDots: View {
             }
         }
         .allowsHitTesting(false)
+    }
+}
+
+/// The way into (and out of) widget editing, first in both right-click menus.
+private struct EditWidgetsButton: View {
+    @EnvironmentObject private var home: HomeStore
+
+    var body: some View {
+        Button {
+            withAnimation(.easeOut(duration: 0.2)) { home.isEditing.toggle() }
+            if !home.isEditing { home.showingGallery = false }
+        } label: {
+            if home.isEditing {
+                Label("Done Editing", systemImage: "checkmark")
+            } else {
+                Label("Edit Widgets", systemImage: "arrow.up.left.and.arrow.down.right")
+            }
+        }
     }
 }
 
