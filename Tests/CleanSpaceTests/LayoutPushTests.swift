@@ -125,3 +125,66 @@ struct EditSessionTests {
         #expect(home.widgets.allSatisfy { HomeGrid.fits($0.rect, columns: home.columns, rows: home.rows) })
     }
 }
+
+@MainActor
+struct EditSafetyTests {
+    private func store() -> (HomeStore, URL) {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("safety-\(UUID()).json")
+        let home = HomeStore(fileURL: file)
+        home.updateScreen(CGSize(width: 1728, height: 1117))
+        home.activate(styleID: "work")
+        return (home, file)
+    }
+
+    private func stretchFirst(_ home: HomeStore) {
+        let w = home.widgets[0]
+        home.beginEdit(w.id)
+        _ = home.updateEdit(to: CellRect(col: w.col, row: w.row, w: w.size.w + 2, h: w.size.h))
+        home.endEdit()
+    }
+
+    @Test func undoAfterASwitchLeavesTheOtherStyleAlone() {
+        let (home, file) = store()
+        defer { try? FileManager.default.removeItem(at: file) }
+        stretchFirst(home)
+        home.activate(styleID: "minimal")
+        let minimal = home.widgets
+        home.undoLastEdit()
+        #expect(home.widgets == minimal)
+    }
+
+    @Test func undoAfterAddingKeepsTheNewWidget() {
+        let (home, file) = store()
+        defer { try? FileManager.default.removeItem(at: file) }
+        stretchFirst(home)
+        #expect(home.add(.pomodoro))
+        let count = home.widgets.count
+        home.undoLastEdit()
+        #expect(home.widgets.count == count)
+    }
+
+    @Test func leavingEditModeClosesAnOpenDrag() {
+        let (home, file) = store()
+        defer { try? FileManager.default.removeItem(at: file) }
+        home.isEditing = true
+        let w = home.widgets[0]
+        home.beginEdit(w.id)
+        _ = home.updateEdit(to: CellRect(col: w.col, row: w.row, w: w.size.w + 2, h: w.size.h))
+        home.isEditing = false
+        #expect(home.editingWidget == nil)
+        #expect(home.widgets.first { $0.id == w.id }!.sizeLocked)
+    }
+
+    @Test func smallerDisplayNeverOverlaps() {
+        let (home, file) = store()
+        defer { try? FileManager.default.removeItem(at: file) }
+        for id in home.widgets.prefix(2).map(\.id) {
+            home.setSize(id, to: WidgetSize(w: 13, h: 9))
+        }
+        let count = home.widgets.count
+        home.updateScreen(CGSize(width: 1100, height: 760))
+        #expect(home.widgets.count == count)
+        #expect(LayoutPushTests.noOverlaps(home.widgets), "\(home.widgets.map { "\($0.kind) \($0.rect)" })")
+        #expect(home.widgets.allSatisfy { HomeGrid.fits($0.rect, columns: home.columns, rows: home.rows) })
+    }
+}

@@ -209,6 +209,7 @@ private struct WidgetContainer: View {
             WidgetContent(widget: widget)
         }
         .environment(\.isEditingWidgets, isEditing)
+        .onChange(of: isEditing) { drag = .zero; startRect = nil }
         .overlay { if isEditing { editOverlay } }
         .onAppear { StyleTiming.appeared += 1 }
         .scaleEffect(drag == .zero ? 1 : 1.03)
@@ -301,7 +302,9 @@ private struct WidgetContainer: View {
 
     /// Starts an edit session on the first change of a gesture.
     private func begin() -> CellRect {
-        if let start = startRect { return start }
+        // A gesture cancelled mid-way (Esc, Done) leaves startRect behind; the store
+        // has closed that session, so this drag starts a new one.
+        if let start = startRect, home.editingWidget == widget.id { return start }
         startRect = widget.rect
         home.beginEdit(widget.id)
         return widget.rect

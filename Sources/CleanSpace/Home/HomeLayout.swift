@@ -287,6 +287,29 @@ enum HomeGrid {
     /// Re-places widgets that no longer fit (e.g. a smaller display), keeping
     /// everything that already fits exactly where it is.
     static func normalized(_ widgets: [WidgetInstance], columns: Int, rows: Int) -> [WidgetInstance] {
+        var current = widgets
+        // When the grid can't hold everyone, the biggest widget gives up a size and
+        // everything is placed again; widgets never overlap unless even that runs out.
+        for _ in 0..<(widgets.count * 8 + 1) {
+            if let placed = place(current, columns: columns, rows: rows) { return placed }
+            guard let i = current.indices.filter({ current[$0].size != .small })
+                    .max(by: { current[$0].size.w * current[$0].size.h < current[$1].size.w * current[$1].size.h }) else { break }
+            current[i].size = smaller(than: current[i])
+            // A size forced by the screen is no longer the user's choice: Arrange may grow it again.
+            current[i].sizeLocked = false
+        }
+        return placeOverlapping(current, columns: columns, rows: rows)
+    }
+
+    /// The next size down for a widget: its kind's next smaller size, else small.
+    private static func smaller(than w: WidgetInstance) -> WidgetSize {
+        let area = w.size.w * w.size.h
+        return w.kind.sizes.filter { $0.w * $0.h < area && $0.w <= w.size.w && $0.h <= w.size.h }
+            .max { $0.w * $0.h < $1.w * $1.h } ?? .small
+    }
+
+    /// Keeps what fits where it is and finds room for the rest; nil if something has no room.
+    private static func place(_ widgets: [WidgetInstance], columns: Int, rows: Int) -> [WidgetInstance]? {
         var placed: [WidgetInstance] = []
         var overflow: [WidgetInstance] = []
         for w in widgets {
@@ -297,12 +320,23 @@ enum HomeGrid {
             }
         }
         for var w in overflow {
-            if let slot = firstFreeSlot(for: w.size, among: placed, columns: columns, rows: rows) {
-                (w.col, w.row) = slot
-            } else if let slot = firstFreeSlot(for: .small, among: placed, columns: columns, rows: rows) {
-                w.size = .small
+            guard let slot = firstFreeSlot(for: w.size, among: placed, columns: columns, rows: rows) else { return nil }
+            (w.col, w.row) = slot
+            placed.append(w)
+        }
+        return placed
+    }
+
+    /// The old last resort for a grid too small for everyone even at the smallest size.
+    private static func placeOverlapping(_ widgets: [WidgetInstance], columns: Int, rows: Int) -> [WidgetInstance] {
+        var placed: [WidgetInstance] = []
+        for var w in widgets {
+            if !(fits(w.rect, columns: columns, rows: rows) && isFree(w.rect, among: placed)),
+               let slot = firstFreeSlot(for: w.size, among: placed, columns: columns, rows: rows) {
                 (w.col, w.row) = slot
             }
+            w.col = min(max(0, w.col), max(0, columns - w.size.w))
+            w.row = min(max(0, w.row), max(0, rows - w.size.h))
             placed.append(w)
         }
         return placed
@@ -388,7 +422,10 @@ final class HomeStore: ObservableObject {
             scheduleSave()
         }
     }
-    @Published var isEditing = false
+    @Published var isEditing = false {
+        // Leaving edit mode (Esc, Done, a style switch) closes a drag whose gesture was cancelled.
+        didSet { if !isEditing { endEdit() } }
+    }
     @Published var showingGallery = false
 
     private(set) var columns = 28
@@ -732,8 +769,13 @@ final class HomeStore: ObservableObject {
     /// The layout when the current drag began; every step is resolved from it.
     private var editStart: [WidgetInstance]?
     private var editID: UUID?
+    /// The widget being dragged or stretched right now, if any.
+    var editingWidget: UUID? { editID }
     /// The layout before the last finished drag, for ⌘Z.
     private var undoSnapshot: [WidgetInstance]?
+    /// The layout right after that drag, in that style on that grid: ⌘Z only
+    /// applies while nothing else has changed since.
+    private var undoAfter: (widgets: [WidgetInstance], style: String, columns: Int, rows: Int)?
 
     func beginEdit(_ id: UUID) {
         editStart = widgets
@@ -769,6 +811,7 @@ final class HomeStore: ObservableObject {
         }
         widgets = settled
         markManual()
+        undoAfter = (widgets, activeStyleID, columns, rows)
     }
 
     /// The Size menu: the widget takes `size` where it is, pushing neighbours like a
@@ -789,8 +832,12 @@ final class HomeStore: ObservableObject {
 
     /// Puts back the layout from before the last drag.
     func undoLastEdit() {
-        guard let snapshot = undoSnapshot else { return }
+        guard let snapshot = undoSnapshot, let after = undoAfter else { return }
         undoSnapshot = nil
+        undoAfter = nil
+        // Anything since (another style, an added widget, a new screen) makes the snapshot stale.
+        guard editStart == nil, after.style == activeStyleID, after.columns == columns, after.rows == rows,
+              after.widgets == widgets else { return }
         widgets = snapshot
         markManual()
     }
