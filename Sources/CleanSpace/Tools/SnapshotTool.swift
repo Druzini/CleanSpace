@@ -30,6 +30,8 @@ enum SnapshotTool {
         var colorSheet = false
         /// With --photos: lay each style's widgets out around every photo (slow).
         var layoutSheet = false
+        /// Gmail, Tasks and a clock at stretched sizes.
+        var widgetSizes = false
     }
 
     static func run(_ args: [String]) -> Int32 {
@@ -508,6 +510,56 @@ enum SnapshotTool {
             }
         }
 
+        // Stretched widgets: lists fill their size, other widgets pick a layout by shape.
+        if options.widgetSizes {
+            let state = freshState(fromUser: false)
+            state.applyStyle(options.styles?.first ?? "work", animated: false)
+            let style = state.styles.active
+            let now = Date()
+            let tasks = (0..<20).map { i in
+                GoogleTask(id: "\(i)", title: ["Call the bank", "Book dentist", "Pay rent", "Buy a gift for Dana", "Renew passport",
+                                               "Reply to Noa", "Fix the bike", "Plan the weekend"][i % 8] + (i >= 8 ? " \(i / 8 + 1)" : ""),
+                           status: "needsAction", due: nil, notes: nil)
+            }
+            var mail = MailSnapshot.sample(now: now)
+            mail.messages += (0..<24).map { i in
+                MailMessage(account: "Gmail", received: now.addingTimeInterval(Double(-(i + 3) * 7_200)), messageID: "\(i)",
+                            sender: "Sender \(i + 1) <s\(i)@example.com>", subject: "Message number \(i + 1) in the inbox")
+            }
+            let cases: [(String, WidgetKind, WidgetSize)] = [
+                ("Gmail 8×4", .mail, WidgetSize(w: 8, h: 4)), ("Gmail 8×12", .mail, WidgetSize(w: 8, h: 12)),
+                ("Gmail 16×8", .mail, WidgetSize(w: 16, h: 8)),
+                ("Tasks 8×4", .tasks, WidgetSize(w: 8, h: 4)), ("Tasks 8×12", .tasks, WidgetSize(w: 8, h: 12)),
+                ("Tasks 16×8", .tasks, WidgetSize(w: 16, h: 8)),
+                ("Clock 12×4", .clock, WidgetSize(w: 12, h: 4)), ("Clock 4×8", .clock, WidgetSize(w: 4, h: 8)),
+                ("Clock 8×8", .clock, WidgetSize(w: 8, h: 8)),
+            ]
+            let metrics = HomeGridMetrics(size: options.sizes[0], style: style)
+            var shots: [(String, NSBitmapImageRep)] = []
+            for (label, kind, size) in cases {
+                let widget = WidgetInstance(kind: kind, col: 0, row: 0, size: size)
+                let frame = metrics.frame(widget.rect).size
+                let card = StyledWidgetCard(widget: widget, size: frame, style: style) {
+                    switch kind {
+                    case .mail: AnyView(GmailNative(snapshot: mail, size: size.design, now: now))
+                    case .tasks: AnyView(GoogleTasksNative(tasks: tasks, size: size.design))
+                    default: AnyView(WidgetContent(widget: widget))
+                    }
+                }
+                .frame(width: frame.width, height: frame.height)
+                .padding(20)
+                .background(LinearGradient(colors: [.gray.opacity(0.5), .blue.opacity(0.35)], startPoint: .top, endPoint: .bottom))
+                .injecting(state)
+                if let rep = render(card, size: CGSize(width: frame.width + 40, height: frame.height + 40), wait: 0.5) {
+                    shots.append((label, rep))
+                }
+            }
+            if let sheet = contactSheet(shots) {
+                write(sheet, to: options.out.appendingPathComponent("widget-sizes.png"))
+                print("✓ widget-sizes (\(shots.count) widgets)")
+            }
+        }
+
         if let contact = contactSheet(sheet) {
             write(contact, to: options.out.appendingPathComponent("contact-sheet.png"))
         }
@@ -813,6 +865,7 @@ enum SnapshotTool {
             case "--editing": o.editing = true
             case "--colors": o.colorSheet = true
             case "--layout": o.layoutSheet = true
+            case "--widget-sizes": o.widgetSizes = true
             case "--photos": guard let v = value() else { return nil }; o.photos = URL(fileURLWithPath: v, isDirectory: true)
             default: return nil
             }

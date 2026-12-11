@@ -207,6 +207,7 @@ private struct WidgetContainer: View {
         StyledWidgetCard(widget: widget, size: frame.size, style: style) {
             WidgetContent(widget: widget)
         }
+        .environment(\.isEditingWidgets, isEditing)
         .overlay { if isEditing { editOverlay } }
         .onAppear { StyleTiming.appeared += 1 }
         .scaleEffect(drag == .zero ? 1 : 1.03)

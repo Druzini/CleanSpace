@@ -118,11 +118,21 @@ extension GoogleHeader where Leading == EmptyView {
 
 /// A list that fades at the bottom edge instead of being cut.
 struct GoogleScroll<Content: View>: View {
+    /// False holds the content still (clipped at the bottom), e.g. while editing.
+    var scrolls = true
     @ViewBuilder var content: Content
+    @Environment(\.isEditingWidgets) private var editing
+
     var body: some View {
-        ScrollView(.vertical, showsIndicators: false) { content }
-            .mask(LinearGradient(stops: [.init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
-                                 startPoint: .top, endPoint: .bottom))
+        Group {
+            if scrolls && !editing {
+                ScrollView(.vertical, showsIndicators: false) { content }
+            } else {
+                content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).clipped()
+            }
+        }
+        .mask(LinearGradient(stops: [.init(color: .black, location: 0.88), .init(color: .clear, location: 1)],
+                             startPoint: .top, endPoint: .bottom))
     }
 }
 
@@ -153,11 +163,7 @@ struct GmailNative: View {
                     .frame(maxWidth: .infinity)
                 Spacer(minLength: 0)
             } else {
-                GoogleScroll {
-                    VStack(spacing: 6) {
-                        ForEach(snapshot.messages) { m in card(m) }
-                    }
-                }
+                FillingList(snapshot.messages, scrolls: true) { m in card(m) }
             }
         }
     }
@@ -401,8 +407,6 @@ struct DriveNative: View {
     var now = Date()
     @Environment(\.widgetTheme) private var theme
 
-    private var columns: Int { size.w >= 4 ? 2 : 1 }
-    private var rows: Int { size.h >= 4 ? (columns == 2 ? 2 : 3) : 1 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -423,13 +427,17 @@ struct DriveNative: View {
             if size.w >= 4 {
                 Text("Suggested").font(.system(size: 13, weight: .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
             }
-            let files = Array(snapshot.files.prefix(columns * rows))
-            if files.isEmpty {
+            if snapshot.files.isEmpty {
                 Text("No recent files").font(.system(size: 13)).foregroundStyle(theme.m3.onSurfaceVariant)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
-                    ForEach(files) { card($0) }
+                GeometryReader { geo in
+                    let columns = GridFill.columns(width: geo.size.width, minItem: 150)
+                    GoogleScroll {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: columns), spacing: 8) {
+                            ForEach(snapshot.files) { card($0) }
+                        }
+                    }
                 }
             }
             if size.h >= 4, let s = snapshot.storage, let limit = s.limit {
@@ -595,18 +603,19 @@ struct KeepNative: View {
     let size: WidgetSize
     @Environment(\.widgetTheme) private var theme
 
-    private var columns: Int { size.w >= 4 ? 2 : 1 }
-
     var body: some View {
         if notes.isEmpty {
             Text("No notes yet").font(.system(size: 13)).foregroundStyle(theme.m3.onSurfaceVariant)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
-            GoogleScroll {
-                HStack(alignment: .top, spacing: 8) {
-                    ForEach(0..<columns, id: \.self) { col in
-                        VStack(spacing: 8) {
-                            ForEach(Array(notes.prefix(12).enumerated()).filter { $0.offset % columns == col }, id: \.element.id) { card($0.element) }
+            GeometryReader { geo in
+                let columns = GridFill.columns(width: geo.size.width, minItem: 150)
+                GoogleScroll {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(0..<columns, id: \.self) { col in
+                            VStack(spacing: 8) {
+                                ForEach(Array(notes.enumerated()).filter { $0.offset % columns == col }, id: \.element.id) { card($0.element) }
+                            }
                         }
                     }
                 }

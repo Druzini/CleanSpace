@@ -274,7 +274,7 @@ final class MailMonitor: ObservableObject {
 
 /// The AppleScript side. Only ever called on MailMonitor's queue.
 enum MailScript {
-    /// Every enabled account's inbox: its unread count and up to 8 newest unread messages.
+    /// Every enabled account's inbox: its unread count and up to 50 newest unread messages.
     static let read = """
     if application id "com.apple.mail" is not running then return ""
     set sep to character id 9
@@ -300,7 +300,7 @@ enum MailScript {
                         set out to out & "A" & sep & accName & sep & srv & sep & (unread count of mb) & linefeed
                         set msgs to (messages of mb whose read status is false)
                         set n to count of msgs
-                        if n > 8 then set n to 8
+                        if n > \(WidgetFetch.limit) then set n to \(WidgetFetch.limit)
                         repeat with i from 1 to n
                             set m to item i of msgs
                             set subj to ""
@@ -643,11 +643,7 @@ struct MailContent: View {
     private var list: some View {
         VStack(alignment: .leading, spacing: 10) {
             header
-            ViewThatFits(in: .vertical) {
-                ForEach(Array(stride(from: min(snapshot.messages.count, 7), through: 1, by: -1)), id: \.self) { limit in
-                    rows(Array(snapshot.messages.prefix(limit)))
-                }
-            }
+            GoogleScroll { rows(snapshot.messages) }
         }
     }
 

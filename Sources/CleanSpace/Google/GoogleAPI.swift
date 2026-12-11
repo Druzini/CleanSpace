@@ -58,12 +58,17 @@ enum GmailAPI {
         let q = GoogleAPI.encode("is:unread in:inbox category:primary")
         // Count unread Primary conversations, like Gmail's own Primary tab, not the whole inbox.
         let threads = try await GoogleAPI.get("\(base)/threads?q=\(q)&maxResults=500&fields=threads/id", as: Threads.self)
-        let list = try await GoogleAPI.get("\(base)/messages?q=\(q)&maxResults=8", as: List.self)
+        let list = try await GoogleAPI.get("\(base)/messages?q=\(q)&maxResults=\(WidgetFetch.limit)", as: List.self)
+        // Up to 50 messages: fetched side by side rather than one after another.
         var messages: [MailMessage] = []
-        for ref in list.messages ?? [] {
-            let m = try await GoogleAPI.get("\(base)/messages/\(ref.id)?format=metadata&metadataHeaders=From&metadataHeaders=Subject",
+        try await withThrowingTaskGroup(of: Message.self) { group in
+            for ref in list.messages ?? [] {
+                group.addTask { @MainActor in
+                    try await GoogleAPI.get("\(base)/messages/\(ref.id)?format=metadata&metadataHeaders=From&metadataHeaders=Subject",
                                             as: Message.self)
-            messages.append(mailMessage(m, account: email))
+                }
+            }
+            for try await m in group { messages.append(mailMessage(m, account: email)) }
         }
         messages.sort { $0.received > $1.received }
         return MailSnapshot(source: .gmailAPI(email),
@@ -182,7 +187,7 @@ enum DriveAPI {
         let q = GoogleAPI.encode("trashed = false and mimeType != 'application/vnd.google-apps.folder'")
         let fields = GoogleAPI.encode("files(id,name,mimeType,modifiedTime,webViewLink)")
         return try await GoogleAPI.get(
-            "https://www.googleapis.com/drive/v3/files?q=\(q)&orderBy=modifiedTime%20desc&pageSize=10&fields=\(fields)",
+            "https://www.googleapis.com/drive/v3/files?q=\(q)&orderBy=modifiedTime%20desc&pageSize=\(WidgetFetch.limit)&fields=\(fields)",
             as: Files.self).files ?? []
     }
 

@@ -404,17 +404,13 @@ struct CalendarContent: View {
         }
     }
 
-    /// As many of the first `limit` events as fit the height: day headers take room
-    /// too, so a fixed count can run past the bottom of the widget.
+    /// Every event in the agenda's days, filling the widget and scrolling past it.
+    /// (`limit` was the old fixed count; the list now grows with the widget.)
     @ViewBuilder private func list(_ agenda: CalendarAgenda, limit: Int) -> some View {
         if agenda.isEmpty {
             freeDay(agenda, compact: false)
         } else {
-            ViewThatFits(in: .vertical) {
-                ForEach((1...max(1, limit)).reversed(), id: \.self) { count in
-                    rows(agenda, limit: count)
-                }
-            }
+            GoogleScroll { rows(agenda, limit: Int.max) }
         }
     }
 

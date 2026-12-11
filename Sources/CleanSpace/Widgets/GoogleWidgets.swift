@@ -177,7 +177,7 @@ struct GoogleTasksWidget: View {
     private func list(_ tasks: [GoogleTask]) -> some View {
         let open = tasks.filter { !$0.done }
         let done = tasks.count - open.count
-        let shown = Array(tasks.prefix(12))
+        let shown = tasks
         return VStack(alignment: .leading, spacing: 8) {
             M3Header(title: "Tasks", symbol: "checkmark.circle") {
                 if !tasks.isEmpty { ProgressBadge(done: done, total: tasks.count) }
@@ -185,7 +185,7 @@ struct GoogleTasksWidget: View {
             if tasks.isEmpty || open.isEmpty {
                 ListDoneState(allDone: !tasks.isEmpty, compact: compact)
             } else {
-                ScrollView(.vertical, showsIndicators: false) {
+                GoogleScroll {
                     VStack(spacing: 2) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { i, task in
                             ChecklistRow(title: task.title, detail: detail(task), detailColor: overdue(task) ? .red : nil,
@@ -294,12 +294,10 @@ struct DriveWidget: View {
             if s.files.isEmpty {
                 WidgetEmptyState(symbol: "doc", title: "No recent files")
             } else {
-                ViewThatFits(in: .vertical) {
-                    ForEach((1...min(6, s.files.count)).reversed(), id: \.self) { n in
-                        VStack(spacing: 2) {
-                            ForEach(Array(s.files.prefix(n).enumerated()), id: \.element.id) { i, f in
-                                fileRow(f).m3Row(first: i == 0, last: i == n - 1)
-                            }
+                GoogleScroll {
+                    VStack(spacing: 2) {
+                        ForEach(Array(s.files.enumerated()), id: \.element.id) { i, f in
+                            fileRow(f).m3Row(first: i == 0, last: i == s.files.count - 1)
                         }
                     }
                 }

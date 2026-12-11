@@ -182,7 +182,7 @@ struct InboxNative: View {
             } else {
                 GoogleScroll {
                     VStack(spacing: 6) {
-                        ForEach(items.prefix(12)) { row($0) }
+                        ForEach(items) { row($0) }
                     }
                 }
             }
