@@ -43,7 +43,7 @@ struct GameLibraryWidget: View {
     private var games: [AppEntry] { catalog.apps.filter(GameDetector.isGame) }
 
     var body: some View {
-        GamesContent(games: GameDetector.ordered(games, played: played), played: played, size: widget.size,
+        GamesContent(games: GameDetector.ordered(games, played: played), played: played, size: widget.size.design,
                      scanning: catalog.apps.isEmpty, open: { dock.open($0.path) },
                      isPinned: { dock.isPinned($0.path) },
                      togglePin: { dock.isPinned($0.path) ? dock.unpin($0.path) : dock.pin($0.path) })

@@ -6,11 +6,18 @@ struct WidgetSize: Codable, Hashable {
     var w: Int
     var h: Int
 
-    static let small = WidgetSize(w: 2, h: 2)
-    static let medium = WidgetSize(w: 4, h: 2)
-    static let large = WidgetSize(w: 4, h: 4)
-    static let wide = WidgetSize(w: 6, h: 2)
-    static let tall = WidgetSize(w: 2, h: 4)
+    // In grid cells of 46 pt (each old 92-pt cell is 2×2 of these).
+    static let small = WidgetSize(w: 4, h: 4)
+    static let medium = WidgetSize(w: 8, h: 4)
+    static let large = WidgetSize(w: 8, h: 8)
+    static let wide = WidgetSize(w: 12, h: 4)
+    static let tall = WidgetSize(w: 4, h: 8)
+    /// Smallest size a widget can be stretched to.
+    static let minimum = small
+
+    /// The size in the old big cells, which the widget views' designs branch on
+    /// (small = 2×2, large = 4×4…).
+    var design: WidgetSize { WidgetSize(w: max(1, w / 2), h: max(1, h / 2)) }
 
     var name: String {
         switch self {
@@ -140,9 +147,13 @@ enum AxisAnchor: String, Codable, Hashable {
         switch self {
         case .start: offset
         case .end: count - length - offset
-        case .center: (count - length) / 2 + offset
+        // Centred items sit on an even cell, so layouts made on the old big cells
+        // (doubled) land exactly where they were.
+        case .center: Self.centre(length: length, count: count) + offset
         }
     }
+
+    static func centre(length: Int, count: Int) -> Int { ((count - length) / 4) * 2 }
 
     /// The anchor nearest to an item, by which third of the axis its middle is in.
     static func nearest(position: Int, length: Int, count: Int) -> (AxisAnchor, Int) {
@@ -150,7 +161,7 @@ enum AxisAnchor: String, Codable, Hashable {
         let third = Double(count) / 3
         if mid < third { return (.start, position) }
         if mid > 2 * third { return (.end, count - length - position) }
-        return (.center, position - (count - length) / 2)
+        return (.center, position - centre(length: length, count: count))
     }
 }
 
@@ -189,6 +200,15 @@ struct WidgetInstance: Codable, Identifiable, Hashable {
     }
 
     var rect: CellRect { CellRect(col: col, row: row, w: size.w, h: size.h) }
+
+    /// Every cell value times `k` (used to move layouts onto a finer grid).
+    func scaled(by k: Int) -> WidgetInstance {
+        var w = self
+        w.col *= k; w.row *= k
+        w.size = WidgetSize(w: size.w * k, h: size.h * k)
+        w.offsetX *= k; w.offsetY *= k
+        return w
+    }
 
     func string(_ key: String, _ fallback: String = "") -> String { config[key] ?? fallback }
     func bool(_ key: String, _ fallback: Bool) -> Bool { config[key].map { $0 == "1" } ?? fallback }
@@ -285,7 +305,7 @@ enum HomeGrid {
 /// the widget grid and the Dock. Widgets live only in the grid zone, so they
 /// can never cover the headline or sit under the Dock.
 struct HomeGridMetrics: Equatable {
-    static let cell: CGFloat = 76
+    static let cell: CGFloat = 30
     static let gap: CGFloat = 16
     static var stride: CGFloat { cell + gap }
     /// Smallest size treated as a real screen. Windows report tiny sizes while
@@ -299,9 +319,11 @@ struct HomeGridMetrics: Equatable {
     var headlineTop: CGFloat
 
     init(size: CGSize, top: CGFloat = 56, bottom: CGFloat = 130, side: CGFloat = 40) {
-        let s = Self.stride
-        columns = max(4, Int((size.width - 2 * side + Self.gap) / s))
-        rows = max(4, Int((size.height - top - bottom + Self.gap) / s))
+        // Counts are always even: two fine cells per old 92-pt cell, so the grid
+        // (and everything anchored to it) sits exactly where the old one did.
+        let s = Self.stride, pair = 2 * s
+        columns = 2 * max(4, Int((size.width - 2 * side + Self.gap) / pair))
+        rows = 2 * max(4, Int((size.height - top - bottom + Self.gap) / pair))
         let usedWidth = CGFloat(columns) * s - Self.gap
         origin = CGPoint(x: ((size.width - usedWidth) / 2).rounded(), y: top)
         headlineTop = top
@@ -359,8 +381,8 @@ final class HomeStore: ObservableObject {
     @Published var isEditing = false
     @Published var showingGallery = false
 
-    private(set) var columns = 14
-    private(set) var rows = 7
+    private(set) var columns = 28
+    private(set) var rows = 14
     private(set) var activeStyleID = StylePresets.defaultID
     /// Presets are placed relative to the real screen, so wait until it's known.
     private var gridKnown = false
@@ -393,7 +415,7 @@ final class HomeStore: ObservableObject {
         /// Styles whose layout the composer made (and may remake); added later, so optional.
         var autoComposed: [String]?
     }
-    static let fileVersion = 2
+    static let fileVersion = 3
 
     /// The screen the layout is shown on; nil until the home screen reports it.
     private(set) var screenSize: CGSize?
@@ -408,9 +430,12 @@ final class HomeStore: ObservableObject {
                 layouts = file.layouts
                 autoComposed = Set(file.autoComposed ?? [])
                 composeOnce = file.autoComposed == nil
-                if (file.version ?? 1) < Self.fileVersion { layouts = Self.migrate(layouts) }
+                let version = file.version ?? 1
+                // v3: cells halved. Doubling first, so v1's fresh presets (already fine) aren't doubled.
+                if version < 3 { layouts = layouts.mapValues { $0.map { $0.scaled(by: 2) } } }
+                if version < 2 { layouts = Self.migrate(layouts) }
             } else if let legacy = try? JSONDecoder().decode([WidgetInstance].self, from: data) {
-                layouts = ["work": legacy]   // pre-Styles layout becomes the Work style
+                layouts = ["work": legacy.map { $0.scaled(by: 2) }]   // pre-Styles layout becomes the Work style
                 composeOnce = true
             }
         }

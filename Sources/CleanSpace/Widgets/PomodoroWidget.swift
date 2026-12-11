@@ -218,7 +218,7 @@ struct PomodoroWidget: View {
     var body: some View {
         PomodoroContent(phase: timer.phase, remaining: timer.remaining, progress: timer.progress,
                         isRunning: timer.isRunning, sessions: timer.sessionsToday, goal: goal,
-                        endDate: timer.endDate, size: widget.size,
+                        endDate: timer.endDate, size: widget.size.design,
                         playPause: playPause, reset: { timer.reset(focusMinutes: focus) }, skip: timer.skip)
             .onAppear { timer.prepare(focusMinutes: focus) }
             .onChange(of: focus) { _, minutes in timer.prepare(focusMinutes: minutes) }

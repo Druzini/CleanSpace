@@ -23,10 +23,10 @@ struct StylePresetTests {
         #expect(minimal.dockShape == .edge)
         #expect(minimal.headline == .weekday)
         #expect(minimal.look == .frost)
-        let layout = StylePresets.layout(for: "minimal", columns: 14, rows: 7)
+        let layout = StylePresets.layout(for: "minimal", columns: 28, rows: 14)
         // Widgets hug the bottom corners, leaving the middle of the screen clear.
-        #expect(layout.allSatisfy { $0.col + $0.size.w <= 4 || $0.col >= 10 })
-        #expect(layout.allSatisfy { $0.row >= 3 })
+        #expect(layout.allSatisfy { $0.col + $0.size.w <= 8 || $0.col >= 20 })
+        #expect(layout.allSatisfy { $0.row >= 6 })
     }
 
     @Test func focusBlocksMessagingApps() {

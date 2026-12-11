@@ -139,7 +139,7 @@ struct GoogleTasksWidget: View {
     @Environment(\.widgetTheme) private var theme
     @Environment(\.nativeLook) private var native
 
-    private var compact: Bool { widget.size.h <= 2 && widget.size.w <= 2 }
+    private var compact: Bool { widget.size.design.h <= 2 && widget.size.design.w <= 2 }
 
     var body: some View {
         Group {
@@ -151,7 +151,7 @@ struct GoogleTasksWidget: View {
                 }
             case .loading:
                 if native {
-                    GoogleTasksNative(tasks: GoogleTasksWidget.sample, size: widget.size).redacted(reason: .placeholder)
+                    GoogleTasksNative(tasks: GoogleTasksWidget.sample, size: widget.size.design).redacted(reason: .placeholder)
                 } else {
                     list(GoogleTasksWidget.sample).redacted(reason: .placeholder)
                 }
@@ -162,7 +162,7 @@ struct GoogleTasksWidget: View {
                 }
             case .ready(let tasks):
                 if native {
-                    GoogleTasksNative(tasks: tasks, size: widget.size, toggle: store.toggle, add: store.add)
+                    GoogleTasksNative(tasks: tasks, size: widget.size.design, toggle: store.toggle, add: store.add)
                 } else {
                     list(tasks)
                 }
@@ -236,7 +236,7 @@ struct DriveWidget: View {
     @Environment(\.widgetTheme) private var theme
     @Environment(\.nativeLook) private var native
 
-    private var compact: Bool { widget.size.h <= 2 && widget.size.w <= 2 }
+    private var compact: Bool { widget.size.design.h <= 2 && widget.size.design.w <= 2 }
 
     var body: some View {
         Group {
@@ -248,7 +248,7 @@ struct DriveWidget: View {
                 }
             case .loading:
                 if native {
-                    DriveNative(snapshot: DriveWidget.sample, size: widget.size).redacted(reason: .placeholder)
+                    DriveNative(snapshot: DriveWidget.sample, size: widget.size.design).redacted(reason: .placeholder)
                 } else {
                     content(DriveWidget.sample).redacted(reason: .placeholder)
                 }
@@ -258,7 +258,7 @@ struct DriveWidget: View {
                     WidgetEmptyState(symbol: "wifi.exclamationmark", title: message, actionTitle: "Retry", action: store.refresh)
                 }
             case .ready(let snapshot):
-                if native { DriveNative(snapshot: snapshot, size: widget.size) } else { content(snapshot) }
+                if native { DriveNative(snapshot: snapshot, size: widget.size.design) } else { content(snapshot) }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

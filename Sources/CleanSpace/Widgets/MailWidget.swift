@@ -369,29 +369,29 @@ struct MailWidget: View {
             switch monitor.state {
             case .loading:
                 if native {
-                    GmailNative(snapshot: .sample(), size: widget.size).redacted(reason: .placeholder)
+                    GmailNative(snapshot: .sample(), size: widget.size.design).redacted(reason: .placeholder)
                 } else {
-                    MailContent(snapshot: .sample(), size: widget.size, variant: variant).redacted(reason: .placeholder)
+                    MailContent(snapshot: .sample(), size: widget.size.design, variant: variant).redacted(reason: .placeholder)
                 }
             case .ready(let snapshot):
                 if native {
-                    GmailNative(snapshot: snapshot.filtered(gmailOnly: !widget.bool("allMail", false)), size: widget.size)
+                    GmailNative(snapshot: snapshot.filtered(gmailOnly: !widget.bool("allMail", false)), size: widget.size.design)
                 } else {
-                    MailContent(snapshot: snapshot.filtered(gmailOnly: !widget.bool("allMail", false)), size: widget.size, variant: variant)
+                    MailContent(snapshot: snapshot.filtered(gmailOnly: !widget.bool("allMail", false)), size: widget.size.design, variant: variant)
                 }
             case .closed:
-                MailClosed(size: widget.size)
+                MailClosed(size: widget.size.design)
             case .failed(let message):
                 VStack(alignment: .leading) {
                     StateHeader(brand: .gmail, title: "Gmail", symbol: "envelope.fill")
                     M3EmptyState(symbol: "exclamationmark.triangle.fill", title: message, actionTitle: "Try Again",
-                                 action: { monitor.refresh() }, compact: widget.size == .small)
+                                 action: { monitor.refresh() }, compact: widget.size.design == .small.design)
                 }
             case .denied:
                 VStack(alignment: .leading) {
                     StateHeader(brand: .gmail, title: "Gmail", symbol: "envelope.fill")
                     M3EmptyState(symbol: "lock.fill", title: "Allow CleanSpace to read Mail", actionTitle: "Open Settings",
-                                 action: MailMonitor.openAutomationSettings, compact: widget.size == .small)
+                                 action: MailMonitor.openAutomationSettings, compact: widget.size.design == .small.design)
                 }
             }
         }
@@ -421,15 +421,15 @@ struct MailClosed: View {
                     .frame(width: size.h >= 4 ? 92 : 52, height: size.h >= 4 ? 92 : 52)
                     .background(ExpressiveShape(kind: .clover).fill(theme.m3.tertiaryContainer))
                 }
-                if size != .small {
+                if size != .small.design {
                     Text("Sign in with Google to see your Primary inbox")
                         .font(theme.type.label(12, .medium)).foregroundStyle(theme.m3.onSurfaceVariant)
                         .multilineTextAlignment(.center).lineLimit(2)
                 }
                 if native {
                     HStack(spacing: 6) {
-                        NativeButton(title: size == .small ? "Sign in" : "Sign in with Google") { signIn() }
-                        if size != .small && hasMail { NativeButton(title: "Mail", filled: false, action: MailMonitor.openMail) }
+                        NativeButton(title: size == .small.design ? "Sign in" : "Sign in with Google") { signIn() }
+                        if size != .small.design && hasMail { NativeButton(title: "Mail", filled: false, action: MailMonitor.openMail) }
                     }
                 } else {
                 HStack(spacing: 6) {
@@ -437,7 +437,7 @@ struct MailClosed: View {
                     M3Button(title: "Sign in with Google", symbol: "person.crop.circle", filled: true) {
                         if account.status == .notConfigured { SettingsRouter.shared.pane = .account; state.openSettings() } else { account.signIn() }
                     }
-                    if size != .small && hasMail { M3Button(title: "Mail", symbol: "envelope", action: MailMonitor.openMail) }
+                    if size != .small.design && hasMail { M3Button(title: "Mail", symbol: "envelope", action: MailMonitor.openMail) }
                 }
                 }
             }

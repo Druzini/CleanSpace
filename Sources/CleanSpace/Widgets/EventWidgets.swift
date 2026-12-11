@@ -254,7 +254,7 @@ struct CalendarWidget: View {
     }
 
     var body: some View {
-        CalendarContent(state: state, size: widget.size, now: now,
+        CalendarContent(state: state, size: widget.size.design, now: now,
                         showMonth: widget.bool("month", false), showGoogleHint: !service.hasGoogleCalendar,
                         requestAccess: { Task { await service.requestCalendar() } })
             .task {

@@ -30,6 +30,9 @@ enum Composer {
     static var minimumMass = 0.2
     /// Score lost for each essential widget that didn't fit in the shape.
     static let leftoverPenalty = 0.15
+    /// Grid cells per shape unit: the shapes are designed in the old 92-pt cells,
+    /// and the grid has 2×2 fine cells in each.
+    static let u = 2
     /// Wings win over a one-sided shape when both sides have real ground.
     static let wingsBonus = 0.2
     /// Scores this close count as a tie, settled by `CompositionShape` order.
@@ -74,8 +77,8 @@ enum Composer {
     private static func bestPlacement(of shape: CompositionShape, plan: [PlannedWidget], order: [Int],
                                       map: WallpaperMap) -> Candidate? {
         let cols = map.columns, rows = map.rows
-        let heroWidths = sizes(for: plan[order[0]]).map(\.w).filter { $0 <= 4 }
-        let width = heroWidths.max() ?? 4
+        let heroWidths = sizes(for: plan[order[0]]).map(\.w).filter { $0 <= 4 * u }
+        let width = heroWidths.max() ?? 4 * u
         var best: Candidate?
         func consider(_ placed: [(Int, CellRect)], mirrored: Bool) {
             guard let score = score(placed, shape: shape, plan: plan, map: map) else { return }
@@ -86,25 +89,25 @@ enum Composer {
         switch shape {
         case .column:
             for right in [false, true] {
-                for start in 0..<rows {
+                for start in Swift.stride(from: 0, to: rows, by: u) {
                     let region = CellRect(col: right ? cols - width : 0, row: start, w: width, h: rows - start)
                     consider(pack(order, plan: plan, into: region, fromRight: right, strip: true), mirrored: right)
                 }
             }
         case .wings:
-            guard cols >= width * 2 + 4 else { return nil }
+            guard cols >= width * 2 + 4 * u else { return nil }
             let leftMass = map.mass(CellRect(col: 0, row: 0, w: width, h: rows))
             let rightMass = map.mass(CellRect(col: cols - width, row: 0, w: width, h: rows))
             // Mirror only for a real difference, so near-symmetric photos don't flip.
             let heroRight = rightMass > leftMass + 0.05
-            for start in 0..<rows {
+            for start in Swift.stride(from: 0, to: rows, by: u) {
                 let left = CellRect(col: 0, row: start, w: width, h: rows - start)
                 let right = CellRect(col: cols - width, row: start, w: width, h: rows - start)
                 consider(wings(order, plan: plan, left: left, right: right, heroRight: heroRight), mirrored: heroRight)
             }
         case .cornerBlock:
-            let blockW = min(cols, width * 2), heroH = sizes(for: plan[order[0]]).filter { $0.w <= width }.map(\.h).max() ?? 2
-            let blockH = min(rows, max(heroH, 2))
+            let blockW = min(cols, width * 2), heroH = sizes(for: plan[order[0]]).filter { $0.w <= width }.map(\.h).max() ?? 2 * u
+            let blockH = min(rows, max(heroH, 2 * u))
             for right in [false, true] {
                 for bottom in [false, true] {
                     let region = CellRect(col: right ? cols - blockW : 0, row: bottom ? rows - blockH : 0, w: blockW, h: blockH)
@@ -114,13 +117,13 @@ enum Composer {
         case .shelf:
             let items = shelfItems(order, plan: plan, maxWidth: cols)
             let total = items.reduce(0) { $0 + $1.size.w }
-            guard total > 0, rows >= 2 else { return nil }
-            for row in 0...(rows - 2) {
-                for start in 0...(cols - total) {
+            guard total > 0, rows >= 2 * u, cols >= total else { return nil }
+            for row in Swift.stride(from: 0, through: rows - 2 * u, by: u) {
+                for start in Swift.stride(from: 0, through: cols - total, by: u) {
                     var x = start
                     let placed = items.map { item -> (Int, CellRect) in
                         defer { x += item.size.w }
-                        return (item.index, CellRect(col: x, row: row, w: item.size.w, h: 2))
+                        return (item.index, CellRect(col: x, row: row, w: item.size.w, h: 2 * u))
                     }
                     consider(placed, mirrored: start + total / 2 > cols / 2)
                 }
@@ -185,7 +188,7 @@ enum Composer {
     private static func shelfItems(_ order: [Int], plan: [PlannedWidget], maxWidth: Int) -> [(index: Int, size: WidgetSize)] {
         var items: [(Int, WidgetSize)] = [], used = 0
         for i in order {
-            guard let size = sizes(for: plan[i]).first(where: { $0.h == 2 && used + $0.w <= maxWidth }) else { continue }
+            guard let size = sizes(for: plan[i]).first(where: { $0.h == 2 * u && used + $0.w <= maxWidth }) else { continue }
             items.append((i, size))
             used += size.w
         }

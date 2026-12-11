@@ -552,17 +552,17 @@ struct KeepWidget: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             GoogleHeader(title: "Keep", pill: ("plus", "New note", { KeepNative.open("https://keep.google.com/#home") }),
-                         onTitle: { KeepNative.open("https://keep.google.com/") }, compact: widget.size.w < 4) {
+                         onTitle: { KeepNative.open("https://keep.google.com/") }, compact: widget.size.design.w < 4) {
                 AppLogo(brand: .googleKeep, size: 20)
             }
             if !account.isSignedIn {
-                GoogleSignInPrompt(what: "your notes", compact: widget.size.h <= 2)
+                GoogleSignInPrompt(what: "your notes", compact: widget.size.design.h <= 2)
             } else if let problem = store.problem {
                 message(problem)
             } else if let notes = store.notes {
-                KeepNative(notes: notes, size: widget.size)
+                KeepNative(notes: notes, size: widget.size.design)
             } else {
-                KeepNative(notes: KeepNative.sample, size: widget.size).redacted(reason: .placeholder)
+                KeepNative(notes: KeepNative.sample, size: widget.size.design).redacted(reason: .placeholder)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

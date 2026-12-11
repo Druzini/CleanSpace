@@ -204,11 +204,11 @@ struct MediaNativeIdle: View {
             }
             Spacer(minLength: 0)
             Text("Nothing playing").font(.system(size: size.h >= 4 ? 18 : 15, weight: .bold)).foregroundStyle(theme.m3.onSurface)
-            if size != .small {
+            if size != .small.design {
                 Text("Play something in Spotify or Music, or in Spotify, YouTube Music or SoundCloud in your browser.")
                     .font(.system(size: 11)).foregroundStyle(theme.m3.onSurfaceVariant).lineLimit(2)
             }
-            if let player, size != .small {
+            if let player, size != .small.design {
                 Button { NSWorkspace.shared.openApplication(at: player.url, configuration: .init()) } label: {
                     Label("Open \(player.name)", systemImage: "play.fill").font(.system(size: 12, weight: .semibold))
                         .padding(.horizontal, 14).padding(.vertical, 8)

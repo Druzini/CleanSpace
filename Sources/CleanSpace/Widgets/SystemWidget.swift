@@ -343,12 +343,12 @@ struct SystemWidget: View {
 
     var body: some View {
         // Fixed for this view's life, so start and stop always pair up.
-        let apps = widget.size.h >= 4
+        let apps = widget.size.design.h >= 4
         Group {
             if native {
-                SystemNative(snapshot: monitor.snapshot, size: widget.size, shows: .init(widget: widget))
+                SystemNative(snapshot: monitor.snapshot, size: widget.size.design, shows: .init(widget: widget))
             } else {
-                SystemContent(snapshot: monitor.snapshot, size: widget.size, shows: .init(widget: widget))
+                SystemContent(snapshot: monitor.snapshot, size: widget.size.design, shows: .init(widget: widget))
             }
         }
             .onAppear { monitor.start(apps: apps) }

@@ -9,15 +9,15 @@ struct HomeGridTests {
     }
 
     @Test func overlapDetection() {
-        let a = CellRect(col: 0, row: 0, w: 2, h: 2)
+        let a = CellRect(col: 0, row: 0, w: 2, h: 2)   // plain rect maths: any units
         #expect(a.intersects(CellRect(col: 1, row: 1, w: 2, h: 2)))
         #expect(!a.intersects(CellRect(col: 2, row: 0, w: 2, h: 2)))   // touching edges is fine
     }
 
     @Test func firstFreeSlotSkipsOccupiedCells() {
         let taken = [widget(0, 0, .medium)]
-        let slot = HomeGrid.firstFreeSlot(for: .small, among: taken, columns: 8, rows: 4)
-        #expect(slot?.col == 4 && slot?.row == 0)
+        let slot = HomeGrid.firstFreeSlot(for: .small, among: taken, columns: 16, rows: 8)
+        #expect(slot?.col == 8 && slot?.row == 0)
     }
 
     @Test func noSlotWhenGridIsFull() {
@@ -37,11 +37,11 @@ struct HomeGridTests {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).json")
         defer { try? FileManager.default.removeItem(at: file) }
         let store = HomeStore(fileURL: file)
-        store.widgets = [widget(0, 0), widget(2, 0)]
+        store.widgets = [widget(0, 0), widget(4, 0)]
         let first = store.widgets[0].id
-        #expect(!store.move(first, col: 2, row: 0))   // occupied
-        #expect(store.move(first, col: 0, row: 2))
-        #expect(store.widgets[0].row == 2)
+        #expect(!store.move(first, col: 4, row: 0))   // occupied
+        #expect(store.move(first, col: 0, row: 4))
+        #expect(store.widgets[0].row == 4)
     }
 
     @Test @MainActor func resizeFallsBackToAFreeSpot() throws {

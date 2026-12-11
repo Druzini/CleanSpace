@@ -4,7 +4,7 @@ import Testing
 @testable import CleanSpace
 
 struct SmartLayoutTests {
-    static let grids = [(18, 8), (14, 7), (12, 6), (24, 11)]
+    static let grids = [(36, 16), (28, 14), (24, 12), (48, 22)]
     static let styles = ["minimal", "focus", "media", "gaming", "work"]
 
     /// A busy map with a subject block in the middle and a gentle texture elsewhere.
@@ -33,7 +33,7 @@ struct SmartLayoutTests {
     }
 
     @Test func busyEverywhereStillPlacesTheEssentialsButDropsOptionals() throws {
-        var busy = BusyMap.empty(columns: 18, rows: 8)
+        var busy = BusyMap.empty(columns: 36, rows: 16)
         busy.cost = busy.cost.map { _ in 0.7 }
         let plan = try #require(StylePresets.plan(for: "minimal"))
         let layout = SmartLayout.arrange(plan, busy: busy)

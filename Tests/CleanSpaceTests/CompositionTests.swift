@@ -24,8 +24,8 @@ struct CompositionTests {
         let metrics = HomeGridMetrics(size: screen)
         let map = WallpaperMap.from(a, screen: screen, metrics: metrics)
         #expect(map.columns == metrics.columns && map.rows == metrics.rows)
-        #expect(map.mass(CellRect(col: 0, row: 2, w: 1, h: 1)) > 0.5)
-        #expect(map.mass(CellRect(col: map.columns / 2, row: 2, w: 1, h: 1)) < 0.1)
+        #expect(map.mass(CellRect(col: 0, row: 4, w: 2, h: 2)) > 0.5)
+        #expect(map.mass(CellRect(col: map.columns / 2, row: 4, w: 2, h: 2)) < 0.1)
         #expect(map.topBrightness.count == map.columns)
     }
 
@@ -35,19 +35,20 @@ struct CompositionTests {
                                     subjects: [moon], aspect: 1.6)
         let screen = CGSize(width: 1600, height: 1000)
         let map = WallpaperMap.from(a, screen: screen, metrics: HomeGridMetrics(size: screen))
-        let middle = CellRect(col: map.columns / 2 - 1, row: 2, w: 2, h: 2)
+        let middle = CellRect(col: map.columns / 2 - 2, row: 4, w: 4, h: 4)
         #expect(map.touchesSubject(middle))
         #expect(map.maxLight(middle) > 0.8)
-        #expect(!map.touchesSubject(CellRect(col: 0, row: 0, w: 2, h: 2)))
+        #expect(!map.touchesSubject(CellRect(col: 0, row: 0, w: 4, h: 4)))
     }
 
     // MARK: - Composer
 
     static let workPlan = StylePresets.plan(for: "work")!
-    static func empty(_ c: Int, _ r: Int) -> BusyMap { .empty(columns: c, rows: r) }
+    /// An empty busy map of `c`×`r` old cells (2×2 fine cells each).
+    static func empty(_ c: Int, _ r: Int) -> BusyMap { .empty(columns: c * 2, rows: r * 2) }
 
     static func forestMap(noise: Double = 0) -> WallpaperMap {
-        WallpaperMap.synthetic(columns: 18, rows: 8,
+        WallpaperMap.inOldCells(columns: 18, rows: 8,
                                mass: { c, r in (c < 4 || c >= 14 ? 0.9 : 0.1) + (Double((c * 7 + r * 3) % 5) - 2) * noise / 2 },
                                light: { c, _ in (7...10).contains(c) ? 0.9 : 0 },
                                topBrightness: { (7...10).contains($0) ? 0.9 : 0.2 })
@@ -67,23 +68,23 @@ struct CompositionTests {
     }
 
     @Test func mountainOnOneSideGetsAColumnOnThatSide() throws {
-        let map = WallpaperMap.synthetic(columns: 18, rows: 8, mass: { c, _ in c >= 12 ? 0.9 : 0.05 }, light: { _, _ in 0.1 })
+        let map = WallpaperMap.inOldCells(columns: 18, rows: 8, mass: { c, _ in c >= 12 ? 0.9 : 0.05 }, light: { _, _ in 0.1 })
         let result = try #require(Composer.compose(Self.workPlan, map: map, busy: Self.empty(18, 8)))
         #expect(result.shape == .column)
-        #expect(result.widgets.allSatisfy { $0.col >= 12 })
+        #expect(result.widgets.allSatisfy { $0.col >= 24 })
     }
 
     @Test func darkLandUnderAGlowingHorizonGetsAShelf() throws {
-        let map = WallpaperMap.synthetic(columns: 18, rows: 8, mass: { _, r in r >= 5 ? 0.9 : 0.05 },
+        let map = WallpaperMap.inOldCells(columns: 18, rows: 8, mass: { _, r in r >= 5 ? 0.9 : 0.05 },
                                          light: { _, r in r == 3 ? 0.8 : 0.1 })
         let result = try #require(Composer.compose(Self.workPlan, map: map, busy: Self.empty(18, 8)))
         #expect(result.shape == .shelf)
-        #expect(result.widgets.allSatisfy { $0.row >= 5 })
+        #expect(result.widgets.allSatisfy { $0.row >= 10 })
     }
 
     @Test func neverCoversTheMoon() throws {
         let moon: (Int, Int) -> Bool = { c, r in (8...9).contains(c) && (2...3).contains(r) }
-        let map = WallpaperMap.synthetic(columns: 18, rows: 8, mass: { c, r in moon(c, r) ? 0 : 0.6 },
+        let map = WallpaperMap.inOldCells(columns: 18, rows: 8, mass: { c, r in moon(c, r) ? 0 : 0.6 },
                                          light: { c, r in (7...10).contains(c) && (1...4).contains(r) ? 0.9 : 0 },
                                          subject: moon)
         let result = try #require(Composer.compose(Self.workPlan, map: map, busy: Self.empty(18, 8)))
@@ -97,19 +98,19 @@ struct CompositionTests {
     }
 
     @Test func allBrightHasNoComposition() {
-        let map = WallpaperMap.synthetic(columns: 18, rows: 8, mass: { _, _ in 0 }, light: { _, _ in 0.9 })
+        let map = WallpaperMap.inOldCells(columns: 18, rows: 8, mass: { _, _ in 0 }, light: { _, _ in 0.9 })
         #expect(Composer.compose(Self.workPlan, map: map, busy: Self.empty(18, 8)) == nil)
     }
 
     @Test func userWidgetsAreNeverDroppedOnASmallGrid() throws {
         let kinds: [WidgetKind] = [.clock, .weather, .calendar, .reminders, .notes, .system, .todo, .nowPlaying]
-        let eight = kinds.enumerated().map { WidgetInstance(kind: $1, col: ($0 % 6) * 2, row: ($0 / 6) * 2, size: .small) }
-        let map = WallpaperMap.synthetic(columns: 12, rows: 6, mass: { c, _ in c < 3 ? 0.9 : 0.1 }, light: { _, _ in 0.1 })
+        let eight = kinds.enumerated().map { WidgetInstance(kind: $1, col: ($0 % 6) * 4, row: ($0 / 6) * 4, size: .small) }
+        let map = WallpaperMap.inOldCells(columns: 12, rows: 6, mass: { c, _ in c < 3 ? 0.9 : 0.1 }, light: { _, _ in 0.1 })
         let result = try #require(Composer.compose(SmartLayout.plan(from: eight), map: map, busy: Self.empty(12, 6)))
         #expect(result.widgets.count == 8)
         #expect(Set(result.widgets.map(\.id)) == Set(eight.map(\.id)))
         #expect(Self.noOverlaps(result.widgets))
-        #expect(result.widgets.allSatisfy { HomeGrid.fits($0.rect, columns: 12, rows: 6) })
+        #expect(result.widgets.allSatisfy { HomeGrid.fits($0.rect, columns: 24, rows: 12) })
     }
 
     @Test func choosingIsFast() {
@@ -118,7 +119,7 @@ struct CompositionTests {
         let t = clock.measure { for _ in 0..<20 { _ = Composer.compose(Self.workPlan, map: map, busy: Self.empty(18, 8)) } }
         // The spec's 10 ms is for the app (a release build, ~1 ms measured); unoptimised debug code runs ~10× slower.
         #if DEBUG
-        #expect(t / 20 < .milliseconds(40))
+        #expect(t / 20 < .milliseconds(80))   // the fine grid has 4× the cells
         #else
         #expect(t / 20 < .milliseconds(10))
         #endif
@@ -127,28 +128,28 @@ struct CompositionTests {
     // MARK: - Headline
 
     @Test func headlineSitsOverTheLightPath() throws {
-        let wings = [CellRect(col: 0, row: 0, w: 4, h: 8), CellRect(col: 14, row: 0, w: 4, h: 8)]
+        let wings = [CellRect(col: 0, row: 0, w: 8, h: 16), CellRect(col: 28, row: 0, w: 8, h: 16)]
         let center = try #require(Self.forestMap().headlineCenter(avoiding: wings))
         #expect(abs(center - 0.5) < 0.08)
     }
 
     @Test func headlineMovesToTheBrightSideAwayFromAColumn() throws {
         // Bright sky on the left (columns 2–7), a column of widgets on the right.
-        let map = WallpaperMap.synthetic(columns: 18, rows: 8, mass: { _, _ in 0.5 }, light: { _, _ in 0 },
+        let map = WallpaperMap.inOldCells(columns: 18, rows: 8, mass: { _, _ in 0.5 }, light: { _, _ in 0 },
                                          topBrightness: { (2...7).contains($0) ? 0.9 : 0.3 })
-        let center = try #require(map.headlineCenter(avoiding: [CellRect(col: 14, row: 0, w: 4, h: 8)]))
+        let center = try #require(map.headlineCenter(avoiding: [CellRect(col: 28, row: 0, w: 8, h: 16)]))
         #expect(center > 0.15 && center < 0.35)
     }
 
     @Test func evenSkyKeepsTheHeadlineCentred() {
-        let map = WallpaperMap.synthetic(columns: 18, rows: 8, mass: { _, _ in 0.5 }, light: { _, _ in 0 },
+        let map = WallpaperMap.inOldCells(columns: 18, rows: 8, mass: { _, _ in 0.5 }, light: { _, _ in 0 },
                                          topBrightness: { _ in 0.6 })
         #expect(map.headlineCenter(avoiding: []) == nil)
     }
 
     @Test func fallbackStaysOffTheLight() {
         // No mass anywhere (so no shape), a bright band down the middle.
-        let map = WallpaperMap.synthetic(columns: 18, rows: 8, mass: { _, _ in 0 },
+        let map = WallpaperMap.inOldCells(columns: 18, rows: 8, mass: { _, _ in 0 },
                                          light: { c, _ in (5...12).contains(c) ? 0.9 : 0.1 })
         #expect(Composer.compose(Self.workPlan, map: map, busy: Self.empty(18, 8)) == nil)
         let placed = Composer.fallback(Self.workPlan, map: map, busy: Self.empty(18, 8))
@@ -158,9 +159,22 @@ struct CompositionTests {
 
     @Test func forestWithOneDarkerSideStillGetsWings() throws {
         // Left trees darker than the right ones: wings still frame the light.
-        let map = WallpaperMap.synthetic(columns: 18, rows: 10, mass: { c, _ in c < 4 ? 0.6 : (c >= 14 ? 0.35 : 0.05) },
+        let map = WallpaperMap.inOldCells(columns: 18, rows: 10, mass: { c, _ in c < 4 ? 0.6 : (c >= 14 ? 0.35 : 0.05) },
                                          light: { c, _ in (7...11).contains(c) ? 0.9 : 0.1 })
         let result = try #require(Composer.compose(Self.workPlan, map: map, busy: Self.empty(18, 10)))
         #expect(result.shape == .wings)
+    }
+}
+
+extension WallpaperMap {
+    /// A synthetic map described in the old 92-pt cells: `columns`×`rows` old cells,
+    /// each 2×2 fine cells, the closures still reading old-cell coordinates.
+    static func inOldCells(columns: Int, rows: Int, mass: (Int, Int) -> Double, light: (Int, Int) -> Double,
+                           subject: (Int, Int) -> Bool = { _, _ in false },
+                           topBrightness: ((Int) -> Double)? = nil) -> WallpaperMap {
+        synthetic(columns: columns * 2, rows: rows * 2,
+                  mass: { c, r in mass(c / 2, r / 2) }, light: { c, r in light(c / 2, r / 2) },
+                  subject: { c, r in subject(c / 2, r / 2) },
+                  topBrightness: topBrightness.map { f in { c in f(c / 2) } })
     }
 }

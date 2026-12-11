@@ -461,12 +461,12 @@ struct NowPlayingWidget: View {
     var body: some View {
         Group {
             if native, let track = player.track {
-                MediaNative(track: track, size: widget.size, artwork: art.images[track.key], color: art.colors[track.key],
+                MediaNative(track: track, size: widget.size.design, artwork: art.images[track.key], color: art.colors[track.key],
                             playPause: player.playPause, next: player.next, previous: player.previous, reveal: player.reveal)
             } else if native, player.needsPermission == nil {
-                MediaNativeIdle(size: widget.size)
+                MediaNativeIdle(size: widget.size.design)
             } else if let track = player.track {
-                NowPlayingContent(track: track, size: widget.size, artwork: art.images[track.key],
+                NowPlayingContent(track: track, size: widget.size.design, artwork: art.images[track.key],
                                   color: art.colors[track.key],
                                   playPause: player.playPause, next: player.next, previous: player.previous,
                                   seek: player.seek, reveal: player.reveal)
@@ -474,9 +474,9 @@ struct NowPlayingWidget: View {
                 M3EmptyState(symbol: "lock.fill", title: "Allow CleanSpace to control \(app)",
                              actionTitle: "Open Settings", action: {
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Automation")!)
-                }, compact: widget.size == .small)
+                }, compact: widget.size.design == .small.design)
             } else {
-                NowPlayingIdle(size: widget.size)
+                NowPlayingIdle(size: widget.size.design)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -507,7 +507,7 @@ struct NowPlayingIdle: View {
                     .font(theme.type.body(11)).foregroundStyle(theme.m3.onSurfaceVariant).multilineTextAlignment(.center)
                     .frame(maxWidth: 230)
             }
-            if size != .small, let player = Self.installedPlayer {
+            if size != .small.design, let player = Self.installedPlayer {
                 M3Button(title: "Open \(player.name)", symbol: "play.fill", filled: true) {
                     NSWorkspace.shared.openApplication(at: player.url, configuration: .init())
                 }

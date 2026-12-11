@@ -157,7 +157,8 @@ enum StylePresets {
     static func anchoredLayout(for id: String) -> [WidgetInstance] {
         func w(_ kind: WidgetKind, _ size: WidgetSize, _ x: AxisAnchor, _ dx: Int, _ y: AxisAnchor, _ dy: Int,
                _ config: [String: String] = [:]) -> WidgetInstance {
-            WidgetInstance(kind: kind, size: size, x: x, dx, y: y, dy, config: config)
+            // Offsets are written in the old big cells (2 fine cells each).
+            WidgetInstance(kind: kind, size: size, x: x, dx * 2, y: y, dy * 2, config: config)
         }
         switch id {
         case "minimal":

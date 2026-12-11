@@ -59,12 +59,12 @@ struct WallpaperMap: Equatable {
     }
 
     /// Where the headline belongs, 0…1 across the grid: over the brightest open
-    /// stretch of the strip above the grid, at least 4 columns wide and not above
+    /// stretch of the strip above the grid, at least 8 columns (4 old cells) wide and not above
     /// a widget. Nil when that strip is evenly lit (keep it centred).
     func headlineCenter(avoiding widgets: [CellRect]) -> Double? {
         guard let hi = topBrightness.max(), let lo = topBrightness.min(), hi - lo >= 0.1 else { return nil }
         let blocked = Set(widgets.flatMap { $0.col..<($0.col + $0.w) })
-        let window = 4
+        let window = 8   // 4 old cells
         var best: (start: Int, mean: Double)?
         for start in 0...max(0, columns - window) where !(start..<(start + window)).contains(where: blocked.contains) {
             let mean = (start..<(start + window)).map { topBrightness[$0] }.reduce(0, +) / Double(window)

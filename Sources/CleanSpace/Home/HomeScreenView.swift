@@ -292,7 +292,7 @@ struct StyledWidgetCard<Content: View>: View {
         // Widgets drawn like their app's own widget skip the shared band.
         let native = widget.kind.nativeLook
         let showBand = !native && widget.bool("band", true)
-        let bandHeight: CGFloat = showBand ? (widget.size.h >= 4 ? 60 : 46) : 0
+        let bandHeight: CGFloat = showBand ? (widget.size.design.h >= 4 ? 60 : 46) : 0
         // A picture behind the card always carries white text.
         let scheme: ColorScheme = shown != nil || palette.isDark ? .dark : .light
         let m3 = native ? GoogleSurface.scheme(seed: tint ?? style.seed, dark: scheme == .dark)
