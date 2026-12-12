@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// The strip of style cards that pops up above the Dock.
-/// Click a card, press its number, or use ← → and Return. Esc or clicking away closes it.
+/// The list of styles that opens above the Dock's Styles button. Nothing changes until
+/// one is picked: click it, press its number, or use ↑ ↓ and Return. Esc or clicking away closes it.
 @MainActor
 final class StylePickerController {
     private let state: AppState
@@ -21,15 +21,14 @@ final class StylePickerController {
     func show() {
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        let host = NSHostingView(rootView: StylePickerStrip(
+        let host = NSHostingView(rootView: StyleList(
             choose: { [weak self] id in
-                // Switch first: a style already previewed is on screen, so it lands without a second animation.
-                self?.state.applyStyle(id)
                 self?.hide()
+                self?.state.applyStyle(id)
             },
             edit: { [weak self] in
                 self?.hide()
-                self?.state.openSettings()
+                self?.state.openStyleEditor()
             },
             close: { [weak self] in self?.hide() }
         ).injecting(state))
@@ -42,7 +41,11 @@ final class StylePickerController {
             // stale (mid-animation, hidden, not measured yet).
             let anchor = anchorY()
             let y = min(max(anchor + 10, screen.frame.minY + 12), screen.frame.maxY - size.height - 12)
-            let frame = NSRect(x: screen.frame.midX - size.width / 2, y: y,
+            // Over the button that was clicked; in the middle when opened another way.
+            let mouse = NSEvent.mouseLocation
+            let center = screen.frame.contains(mouse) && mouse.y <= anchor ? mouse.x : screen.frame.midX
+            let x = min(max(center - size.width / 2, screen.frame.minX + 12), screen.frame.maxX - size.width - 12)
+            let frame = NSRect(x: x, y: y,
                                width: size.width, height: size.height).integral
             Log.style.notice("picker: anchor \(Int(anchor)) size \(Int(size.width))x\(Int(size.height)) at y \(Int(frame.minY)) on \(Int(screen.frame.height))")
             panel.setFrame(frame, display: false)
@@ -55,7 +58,6 @@ final class StylePickerController {
 
     func hide() {
         guard let panel, panel.isVisible else { return }
-        state.styles.preview(nil)
         panel.orderOut(nil)
         onVisibilityChange(false)
     }
@@ -83,57 +85,50 @@ private final class PickerPanel: NSPanel {
     override func cancelOperation(_ sender: Any?) { onCancel?() }
 }
 
-struct StylePickerStrip: View {
+struct StyleList: View {
     let choose: (String) -> Void
     let edit: () -> Void
     let close: () -> Void
 
     @EnvironmentObject private var styles: StyleStore
-    @EnvironmentObject private var home: HomeStore
-    @State private var highlighted: Int = 0
+    @State private var highlighted: Int?
     @FocusState private var focused: Bool
 
     var body: some View {
-        HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: 2) {
             ForEach(Array(styles.styles.enumerated()), id: \.element.id) { index, style in
-                StyleCard(style: style, layout: home.layout(for: style.id), screen: home.previewScreen,
-                          isActive: style.id == styles.activeID,
-                          isHighlighted: index == highlighted,
-                          number: index < 9 ? index + 1 : nil)
-                    .onTapGesture { choose(style.id) }
-                    .onHover { if $0 { highlighted = index } }
+                Button { choose(style.id) } label: { row(style, index: index) }
+                    .buttonStyle(.plain)
+                    .onHover { inside in
+                        if inside { highlighted = index } else if highlighted == index { highlighted = nil }
+                    }
             }
+            Divider().padding(.horizontal, 8).padding(.vertical, 4)
             Button(action: edit) {
-                VStack(spacing: 6) {
-                    Image(systemName: "slider.horizontal.3").font(.title2)
-                    Text("Edit").font(.caption)
-                }
-                .frame(width: 70, height: 118)
-                .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 14))
+                Label("Edit \(styles.active.name)…", systemImage: "slider.horizontal.3")
+                    .font(.system(size: 13))
+                    .padding(.horizontal, 10)
+                    .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
-        .padding(14)
-        .background(VisualEffect(material: .hudWindow).clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous)))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(.white.opacity(0.15)))
+        .padding(8)
+        .frame(width: 250)
+        .background(VisualEffect(material: .hudWindow).clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous)))
+        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.15)))
         .environment(\.colorScheme, .dark)
         .fixedSize()
         .focusable()
         .focusEffectDisabled()
         .focused($focused)
-        .onAppear {
-            highlighted = styles.styles.firstIndex { $0.id == styles.activeID } ?? 0
-            focused = true
+        .onAppear { focused = true }
+        .onKeyPress(.upArrow) { move(-1); return .handled }
+        .onKeyPress(.downArrow) { move(1); return .handled }
+        .onKeyPress(.return) {
+            if let highlighted, styles.styles.indices.contains(highlighted) { choose(styles.styles[highlighted].id) }
+            return .handled
         }
-        // Live preview: once the highlight rests on a style, the desktop behind shows it.
-        .task(id: highlighted) {
-            try? await Task.sleep(for: .milliseconds(220))
-            guard !Task.isCancelled, styles.styles.indices.contains(highlighted) else { return }
-            styles.preview(styles.styles[highlighted].id)
-        }
-        .onKeyPress(.leftArrow) { move(-1); return .handled }
-        .onKeyPress(.rightArrow) { move(1); return .handled }
-        .onKeyPress(.return) { choose(styles.styles[highlighted].id); return .handled }
         .onKeyPress(.escape) { close(); return .handled }
         .onKeyPress(characters: .decimalDigits) { press in
             guard let n = Int(press.characters), n >= 1, n <= styles.styles.count else { return .ignored }
@@ -142,9 +137,29 @@ struct StylePickerStrip: View {
         }
     }
 
+    private func row(_ style: Style, index: Int) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: style.symbol)
+                .font(.system(size: 13, weight: .semibold)).foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(style.seed))
+            Text(style.name).font(.system(size: 14, weight: .medium)).lineLimit(1)
+            Spacer(minLength: 8)
+            if style.id == styles.activeID {
+                Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(height: 40)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .fill(.white.opacity(highlighted == index ? 0.14 : 0)))
+        .contentShape(Rectangle())
+    }
+
     private func move(_ delta: Int) {
         let count = styles.styles.count
-        highlighted = (highlighted + delta + count) % count
+        let from = highlighted ?? styles.styles.firstIndex { $0.id == styles.activeID } ?? 0
+        highlighted = (from + delta + count) % count
     }
 }
 

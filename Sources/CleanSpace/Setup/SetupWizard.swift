@@ -33,12 +33,11 @@ final class SettingsWindowController {
 
     func show(state: AppState) {
         if window == nil {
-            // Like System Settings: full-height sidebar under a unified toolbar.
+            // A solid title bar of its own: content scrolls below it, never under it.
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 780, height: 620),
-                                  styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable],
                                   backing: .buffered, defer: false)
             window.title = "CleanSpace Settings"
-            window.titlebarAppearsTransparent = true
             window.toolbar = NSToolbar(identifier: "settings")
             window.toolbarStyle = .unified
             window.isReleasedWhenClosed = false

@@ -22,7 +22,7 @@ final class DockController {
 
     init(state: AppState) {
         self.state = state
-        styleObserver = state.styles.$activeID.removeDuplicates().sink { [weak self] _ in
+        styleObserver = state.styles.activeDockShape.sink { [weak self] _ in
             DispatchQueue.main.async { self?.updateMode() }
         }
     }
@@ -120,10 +120,24 @@ final class DockController {
     private func refreshFullScreen() {
         guard isVisible else { return }
         let now = FullScreenDetector.frontAppIsFullScreen()
-        guard now != isFullScreen else { return }
+        guard now != isFullScreen else { return keepOnScreen() }
         isFullScreen = now
         Log.app.notice("dock: full screen \(now ? "on" : "off", privacy: .public)")
         updateMode()
+    }
+
+    /// Once a second: a Dock that should be showing is showing, whatever happened to its window.
+    private func keepOnScreen() {
+        guard state.styles.active.dockShape != .autoHide, !isFullScreen, let panel,
+              let screen = NSScreen.screens.first else { return }
+        let target = round(screen.frame.minY + bottomInset(state.styles.active.dockShape))
+        guard !revealed || !panel.isVisible || abs(panel.frame.minY - target) > 1 else { return }
+        Log.app.notice("dock: was off screen (revealed \(self.revealed), visible \(panel.isVisible), y \(Int(panel.frame.minY))), showing it")
+        stopTracking()
+        revealed = true
+        position(animated: false)
+        panel.orderFrontRegardless()
+        onLayoutChange()
     }
 
     private func setRevealed(_ value: Bool) {
@@ -196,6 +210,11 @@ final class DockController {
                 panel.animator().setFrame(frame, display: true)
             }
         } else {
+            // A slide still running would carry on to its old place and win over this one.
+            NSAnimationContext.runAnimationGroup { ctx in
+                ctx.duration = 0
+                panel.animator().setFrame(frame, display: true)
+            }
             panel.setFrame(frame, display: true)
         }
         if !animated, panel.frame.minY != frame.minY {   // never leave a gap under the Dock

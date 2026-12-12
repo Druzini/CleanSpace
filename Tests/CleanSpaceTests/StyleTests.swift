@@ -217,7 +217,7 @@ struct StyleStoreTests {
         var copy = a
         copy.id = "copy-of-a"
         #expect(changes.changed(in: [a, b, copy]).isEmpty)
-        // Back to a gradient: no photo to compose for.
+        // Back to no photo: nothing to compose for.
         b.customWallpaperPath = nil
         #expect(changes.changed(in: [a, b, copy]).isEmpty)
     }
@@ -245,7 +245,7 @@ struct StyleStoreTests {
         #expect(again.widgets == edited)
     }
 
-    @Test func gradientWallpaperLeavesTheLayoutAlone() {
+    @Test func aStyleWithoutAPhotoKeepsItsLayout() {
         let file = tempURL()
         defer { try? FileManager.default.removeItem(at: file) }
         let home = HomeStore(fileURL: file)   // presets: no photo
@@ -359,5 +359,62 @@ struct StyleEditorAccessTests {
         router.openStyle("minimal")
         #expect(router.pane == .styles)
         #expect(router.styleID == "minimal")
+    }
+}
+
+@MainActor
+struct DockModeTests {
+    private func store() -> StyleStore {
+        StyleStore(fileURL: FileManager.default.temporaryDirectory.appendingPathComponent("styles-\(UUID().uuidString).json"))
+    }
+
+    @Test func onlyFocusHidesItsDock() {
+        for style in StylePresets.all { #expect((style.dockShape == .autoHide) == (style.id == "focus"), "\(style.id)") }
+    }
+
+    /// The Dock used to look at its mode only when the *style* changed, so picking
+    /// another Dock shape in Settings left it hidden (or stuck on screen).
+    @Test func changingTheDockShapeOfTheStyleInUseIsAnnounced() {
+        let styles = store()
+        let id = styles.activeID
+        let first: DockShape = styles.active.dockShape == .autoHide ? .edge : .autoHide
+        var seen: [DockShape] = []
+        let watch = styles.activeDockShape.sink { seen.append($0) }
+        defer { watch.cancel() }
+        styles.update(id) { $0.dockShape = first }
+        styles.update(id) { $0.dockShape = .floating }
+        styles.update(id) { $0.dim = 0.2 }   // not the Dock's business
+        #expect(seen.suffix(2) == [first, .floating])
+        #expect(seen.count == 3)
+    }
+}
+
+@MainActor
+struct DefaultPhotoTests {
+    private func photo(_ id: String, unsplash: String? = nil) -> LibraryPhoto {
+        LibraryPhoto(id: id, file: id + ".jpg", photographer: nil, unsplashID: unsplash,
+                     pixelWidth: 100, pixelHeight: 60, importedAt: .now)
+    }
+    private func url(_ p: LibraryPhoto) -> String { "/library/" + p.file }
+
+    @Test func stylesWithoutAPhotoGetOneFromTheLibrary() {
+        var styles = StylePresets.all
+        styles[0].customWallpaperPath = "/mine.jpg"
+        let wanted = StylePresets.photoID(for: "focus")!
+        let library = [photo("a"), photo("b", unsplash: wanted), photo("c")]
+        let filled = StylePresets.withPhotos(styles, library: library, path: url, exists: { _ in true })
+        #expect(filled[0].customWallpaperPath == "/mine.jpg")          // the user's choice stays
+        #expect(filled.first { $0.id == "focus" }?.customWallpaperPath == "/library/b.jpg")
+        #expect(filled.allSatisfy { $0.customWallpaperPath != nil })
+        // The same answer every time.
+        #expect(StylePresets.withPhotos(styles, library: library, path: url, exists: { _ in true }) == filled)
+    }
+
+    @Test func aDeletedPhotoIsReplaced_anEmptyLibraryChangesNothing() {
+        var styles = StylePresets.all
+        styles[0].customWallpaperPath = "/gone.jpg"
+        let filled = StylePresets.withPhotos(styles, library: [photo("a")], path: url, exists: { $0 != "/gone.jpg" })
+        #expect(filled[0].customWallpaperPath == "/library/a.jpg")
+        #expect(StylePresets.withPhotos(styles, library: [], path: url, exists: { _ in false }) == styles)
     }
 }

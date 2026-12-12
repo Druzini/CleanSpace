@@ -70,7 +70,7 @@ enum SnapshotTool {
                 print("✓ \(name)  \(report(state: state, size: size))")
             }
             if options.picker && size == options.sizes[0] {
-                let strip = StylePickerStrip(choose: { _ in }, edit: {}, close: {}).injecting(state)
+                let strip = StyleList(choose: { _ in }, edit: {}, close: {}).injecting(state)
                 let host = NSHostingView(rootView: strip)
                 let fitting = host.fittingSize
                 if let rep = render(strip, size: fitting, wait: 0.3) {
@@ -500,9 +500,9 @@ enum SnapshotTool {
                     let style = state.styles.active
                     let view = ZStack {
                         WallpaperView(style: style, cached: false)
-                        AppMenuStripView(model: model, height: 79).frame(width: 560, height: 79)
+                        AppMenuStripView(model: model, height: 64).frame(width: 760, height: 64)
                     }.injecting(state)
-                    if let rep = render(view, size: CGSize(width: 600, height: 110), wait: 0.3) {
+                    if let rep = render(view, size: CGSize(width: 800, height: 110), wait: 0.3) {
                         write(rep, to: options.out.appendingPathComponent("\(name).png"))
                         print("✓ \(name)")
                     }
@@ -608,63 +608,13 @@ enum SnapshotTool {
                          a.mood.map(\.rawValue).joined(separator: ","), a.palette.joined(separator: " ")))
         }
 
-        // Gradients: each photo, then two arrangements of its colors.
-        let tileSize = CGSize(width: 300, height: 188)
-        func tile<V: View>(_ v: V, _ label: String) -> some View {
-            VStack(alignment: .leading, spacing: 4) {
-                v.frame(width: tileSize.width, height: tileSize.height).clipShape(RoundedRectangle(cornerRadius: 8))
-                Text(label).font(.caption).foregroundStyle(.secondary)
-            }
-        }
-        let gradientSheet = VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 14) {
-                ForEach(GradientWallpaper.presets, id: \.name) { p in
-                    tile(GradientWallpaperView(gradient: p.gradient, allowMotion: false), p.name)
-                }
-            }
-            HStack(spacing: 14) {
-                ForEach(GradientWallpaper.presets, id: \.name) { p in
-                    tile(GradientWallpaperView(gradient: p.gradient, allowMotion: false, forceFallback: true), p.name + " · macOS 14")
-                }
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.fixed(tileSize.width), spacing: 14), count: 6), alignment: .leading, spacing: 14) {
-                ForEach(library.photos.filter { library.analysis(of: $0) != nil }) { photo in
-                    let a = library.analysis(of: photo)!
-                    tile(Color.clear.overlay { if let i = NSImage(contentsOf: library.previewURL(of: photo)) { Image(nsImage: i).resizable().scaledToFill() } },
-                         photo.photographer ?? "")
-                    tile(GradientWallpaperView(gradient: .from(a, seed: 0), allowMotion: false), "gradient")
-                    tile(GradientWallpaperView(gradient: .from(a, seed: 1), allowMotion: false), "shuffled")
-                }
-            }
-        }
-        .padding(24)
-        .background(Color(white: 0.12))
-        .environment(\.colorScheme, .dark)
-        let gradientSize = NSHostingView(rootView: gradientSheet).fittingSize
-        if let rep = render(gradientSheet, size: gradientSize, wait: 0.5) {
-            write(rep, to: options.out.appendingPathComponent("gradients.png"))
-            print("✓ gradients")
-        }
-        // A home screen on a gradient made from a photo.
-        if let photo = library.photos.first(where: { $0.photographer == "Wade Meng" }) ?? library.photos.first,
-           let a = library.analysis(of: photo) {
-            state.applyStyle(options.styles?.first ?? "minimal", animated: false)
-            state.styles.update(state.styles.activeID) { $0.customWallpaperPath = nil; $0.gradient = .from(a) }
-            let scene = SnapshotScene(style: state.styles.active, size: options.sizes[0]).injecting(state)
-            if let rep = render(scene, size: options.sizes[0], wait: options.wait) {
-                write(rep, to: options.out.appendingPathComponent("gradient-home.png"))
-                print("✓ gradient-home  colors of \(photo.photographer ?? "")")
-            }
-            state.styles.update(state.styles.activeID) { $0.gradient = nil }
-        }
-
         // Color engine review: every photo as a full screen, colors taken from the photo.
         if options.colorSheet {
             var shots: [(String, NSBitmapImageRep)] = []
             state.applyStyle(options.styles?.first ?? "minimal", animated: false)
             for photo in library.photos {
                 let photoPath = library.url(of: photo).path
-                state.styles.update(state.styles.activeID) { $0.customWallpaperPath = photoPath; $0.gradient = nil; $0.manualAccent = nil }
+                state.styles.update(state.styles.activeID) { $0.customWallpaperPath = photoPath; $0.manualAccent = nil }
                 let style = state.styles.active
                 // Decode the photo first, as the app has by the time anyone looks.
                 let size = options.sizes[0]
@@ -691,7 +641,7 @@ enum SnapshotTool {
                 state.home.updateScreen(size)
                 for photo in library.photos {
                     let photoPath = library.url(of: photo).path
-                    state.styles.update(styleID) { $0.customWallpaperPath = photoPath; $0.gradient = nil }
+                    state.styles.update(styleID) { $0.customWallpaperPath = photoPath }
                     state.home.arrangeStylePlan()
                     let style = state.styles.active
                     _ = DecodedPhotos.shared.decodeNow(photoPath, maxPixel: Int(max(size.width, size.height) * DecodedPhotos.shared.scale))

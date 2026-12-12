@@ -154,17 +154,26 @@ struct FullScreenAndMenuStripTests {
         #expect(DockSpace.fitted(tiled, screen: screen, reserved: 80)?.maxY == 1037)
     }
 
-    @Test func menuStripsFillTheSpaceBesideTheDock() {
+    @Test func menuTraysFloatBesideTheDock() throws {
         let screen = CGRect(x: 0, y: 0, width: 1728, height: 1117)
-        let dock = CGRect(x: 564, y: 0, width: 600, height: 80)
-        #expect(AppMenuStripController.frame(.right, screen: screen, dockFrame: dock, reserved: 80) == CGRect(x: 1164, y: 0, width: 564, height: 80))
-        #expect(AppMenuStripController.frame(.left, screen: screen, dockFrame: dock, reserved: 80) == CGRect(x: 0, y: 0, width: 564, height: 80))
+        // A floating Dock, and one flush with the bottom edge.
+        for dock in [CGRect(x: 564, y: 4, width: 600, height: 68), CGRect(x: 564, y: 0, width: 600, height: 76)] {
+            let right = try #require(AppMenuStripController.frame(.right, screen: screen, dockFrame: dock, reserved: dock.maxY))
+            let left = try #require(AppMenuStripController.frame(.left, screen: screen, dockFrame: dock, reserved: dock.maxY))
+            for tray in [left, right] {
+                // Air on every side: the Dock, the screen's edges, and the windows above.
+                #expect(!tray.intersects(dock.insetBy(dx: -8, dy: 0)))
+                #expect(tray.minY >= 4 && tray.maxY <= dock.maxY)
+                #expect(tray.minX >= 8 && tray.maxX <= screen.maxX - 8)
+                #expect(tray.height >= 44)
+            }
+        }
         // A Dock reaching nearly to the edge leaves no useful room on that side.
         let wide = CGRect(x: 100, y: 0, width: 1450, height: 80)
         #expect(AppMenuStripController.frame(.right, screen: screen, dockFrame: wide, reserved: 80) == nil)
         #expect(AppMenuStripController.frame(.left, screen: screen, dockFrame: wide, reserved: 80) == nil)
-        // Nothing reserved (auto-hide, full screen): no strip.
-        #expect(AppMenuStripController.frame(.right, screen: screen, dockFrame: dock, reserved: 0) == nil)
+        // Nothing reserved (auto-hide, full screen): no tray.
+        #expect(AppMenuStripController.frame(.right, screen: screen, dockFrame: wide, reserved: 0) == nil)
     }
 
     @Test func eachStripBelongsToTheWindowSnappedAboveIt() {

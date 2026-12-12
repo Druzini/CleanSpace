@@ -174,6 +174,22 @@ struct CalendarTests {
         #expect(a.current == nil && a.next == nil)
     }
 
+    @Test func aBiggerCalendarKeepsGoingPastItsDaysUntilItIsFull() {
+        let events = (0..<12).map { event("e\($0)", $0, 12, 13) }
+        func shown(_ size: WidgetSize) -> [String] {
+            CalendarAgenda(events: events, now: now, days: 1, atLeast: CalendarAgenda.capacity(size), calendar: cal)
+                .days.flatMap { $0.events.map(\.id) }
+        }
+        let medium = shown(WidgetSize(w: 8, h: 4)), large = shown(WidgetSize(w: 8, h: 8)), huge = shown(WidgetSize(w: 8, h: 12))
+        #expect(medium.first == "e0")
+        #expect(medium.count >= 2 && large.count > medium.count && huge.count > large.count)
+        // Days stay whole: a busy day isn't cut in the middle.
+        let busy = (0..<9).map { event("b\($0)", 1, 8 + Double($0), 9 + Double($0)) }
+        let a = CalendarAgenda(events: busy + [event("next", 2, 9, 10)], now: now, days: 1, atLeast: 3, calendar: cal)
+        #expect(a.days.map(\.events.count) == [9])
+        #expect(a.later?.id == "next")
+    }
+
     @Test func meetingLinksAreFoundInAnyField() {
         #expect(MeetingLink.find(in: [nil, "Room 4", "Join: https://meet.google.com/abc-defg-hij now"])?.host == "meet.google.com")
         #expect(MeetingLink.find(in: ["https://us02web.zoom.us/j/8812?pwd=x"])?.host == "us02web.zoom.us")

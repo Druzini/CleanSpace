@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// A style's wallpaper: the user's image, or a built-in scene drawn in code
-/// (no image files, no licensing, sharp at any resolution).
+/// A style's wallpaper: a photo, usually from the library. The built-in scenes
+/// drawn in code only stand in while the library has no photos.
 struct WallpaperView: View {
     let style: Style
     /// Off for tools that render offscreen once and don't need the cache.
@@ -13,8 +13,6 @@ struct WallpaperView: View {
                 GeometryReader { geo in
                     PhotoWallpaper(path: path, size: geo.size, waitForDecode: !cached)
                 }
-            } else if let gradient = style.gradient {
-                GradientWallpaperView(gradient: gradient, allowMotion: cached)
             } else if cached {
                 GeometryReader { geo in
                     BakedWallpaper(kind: style.wallpaper, size: geo.size)

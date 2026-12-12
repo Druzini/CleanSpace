@@ -24,11 +24,11 @@ struct HomeScreenView: View {
     }
 
     var body: some View {
-        // The style on screen: the active one, or the one the picker is previewing.
+        // The style on screen: the active one, or the one being switched to.
         let style = styles.shown
         let transition = styles.transition
         let shownIndex = styles.styles.firstIndex { $0.id == style.id } ?? 0
-        let wallpaperKey = "\(style.id)|\(style.wallpaper.rawValue)|\(style.customWallpaperPath ?? "")|\(style.gradient?.hashValue ?? 0)|\(style.dim)"
+        let wallpaperKey = "\(style.id)|\(style.wallpaper.rawValue)|\(style.customWallpaperPath ?? "")|\(style.dim)"
         GeometryReader { geo in
             let metrics = HomeGridMetrics(size: geo.size, style: style)
             ZStack(alignment: .topLeading) {
@@ -146,7 +146,7 @@ struct HomeScreenView: View {
         Divider()
         Button("All Apps") { state.openDrawer() }
         Button("Change Wallpaper…") {
-            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension")!)
+            state.openStyleEditor()
         }
         Button("CleanSpace Settings…") { state.openSettings() }
     }

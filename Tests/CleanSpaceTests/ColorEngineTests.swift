@@ -31,25 +31,26 @@ struct ColorEngineTests {
         #expect(style.accent.hexString == style.accentHex)
     }
 
-    @Test func gradientDrivesAccentUnlessPickedByHand() {
-        var style = StylePresets.all.first { $0.id == "minimal" }!
-        style.gradient = GradientWallpaper.presets.first { $0.name == "Ember" }!.gradient
-        let derived = try! #require(style.derivedColors)
-        #expect(style.accent.hexString == derived.accent.hex)
-        style.manualAccent = true
-        #expect(style.accent.hexString == style.accentHex)
-    }
-
     @Test func headlineFollowsTheTopOfTheWallpaper() {
         let d = ColorEngine.derive(palette: ["#FFFFFF", "#202020"], luminance: 0.3, topLuminance: 0.8, widgetsDark: true, warmth: nil)
         #expect(!d.isLight && d.topIsLight)
     }
 
-    @Test func dimmingDarkensTheReading() {
-        var style = StylePresets.all.first { $0.id == "work" }!
-        style.gradient = GradientWallpaper(colors: ["#FFFFFF", "#F4F4F4", "#EDEDED"])
-        #expect(style.derivedColors!.isLight)
+    @Test func thePhotoSetsTheColorsUnlessPickedByHand_andDimmingDarkensIt() throws {
+        let cells = Array(repeating: 0.0, count: PhotoAnalysis.columns * PhotoAnalysis.rows)
+        let photo = PhotoAnalysis(luminance: 0.9, topLuminance: 0.9, palette: ["#F4F4F4", "#B23A48"], colorfulness: 0.4,
+                                  warmth: 0.5, interest: cells, subjects: [], mood: [.bright])
+        let path = "/color-engine-test.jpg"
+        PhotoAnalysisIndex.shared.replace([path: photo])
+        defer { PhotoAnalysisIndex.shared.replace([:]) }
+        var style = StylePresets.all.first { $0.id == "minimal" }!
+        style.customWallpaperPath = path
+        let derived = try #require(style.derivedColors)
+        #expect(derived.isLight)
+        #expect(style.accent.hexString == derived.accent.hex)
         style.dim = 0.5
-        #expect(!style.derivedColors!.isLight)
+        #expect(style.derivedColors?.isLight == false)
+        style.manualAccent = true
+        #expect(style.accent.hexString == style.accentHex)
     }
 }

@@ -3,9 +3,9 @@ import ApplicationServices
 import SwiftUI
 import Combine
 
-// App menus (File, Edit, View…) in the free strips left and right of the Dock.
-// Windows stop above the Dock, so those strips are empty space. Each strip shows
-// the menus of the window snapped above it; the menus open *inside* the strip
+// App menus (File, Edit, View…) in floating trays left and right of the Dock.
+// Windows stop above the Dock, so the space beside it is free. Each tray shows
+// the menus of the window snapped above it; the menus open *inside* the tray
 // (drilling down, like a breadcrumb) and never cover anything else. Reading and
 // pressing menu items needs Accessibility.
 
@@ -160,72 +160,62 @@ final class AppMenuModel: ObservableObject {
     }
 }
 
-/// Compact, menu-like look: the strip fills its whole corner (screen edge to
-/// Dock, window bottom to screen bottom) and every option sits in its own cell
-/// with hairline borders between them.
-enum StripLook {
-    static let line = Color(nsColor: .separatorColor)
-    static let itemWidth: CGFloat = 190
-    static let maxRows = 3
-    static let minRowHeight: CGFloat = 22
-    /// How far a strip reaches under the Dock's rounded, flared side so no gap
-    /// shows between them (the Dock bubble's flare plus its corner radius).
-    static let dockOverlap: CGFloat = EdgeBubble.flareSize + 22
+/// Measurements of the floating trays.
+enum TrayLook {
+    /// Air between a tray and the Dock, and between a tray and the screen's side.
+    static let gap: CGFloat = 10
+    static let maxHeight: CGFloat = 64
+    static let itemWidth: CGFloat = 212
+    static let rowHeight: CGFloat = 24
+    static let maxRows = 2
 }
 
-struct StripTile<Content: View>: View {
-    /// Space on each side hidden under the Dock (the background still fills it).
-    var tucked: (leading: CGFloat, trailing: CGFloat) = (0, 0)
+/// A floating tray in the Dock's own material, as wide as its contents. The window
+/// around it is clear and takes the whole free space, so a menu can open wide.
+struct MenuTray<Content: View>: View {
+    /// The side of the free space the tray hugs: the one by the Dock.
+    var hugs: HorizontalAlignment = .leading
     @ViewBuilder var content: Content
+    @EnvironmentObject private var styles: StyleStore
+
     var body: some View {
+        let style = styles.active
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         content
-            .padding(.leading, tucked.leading)
-            .padding(.trailing, tucked.trailing)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .background(VisualEffect(material: .menu))
-            .overlay(alignment: .top) { Rectangle().fill(StripLook.line).frame(height: 1) }
-            .clipped()
+            .padding(.horizontal, 8)
+            .frame(maxHeight: .infinity)
+            .background(DockSurface(style: style, shape: shape))
+            .clipShape(shape)
+            .fontDesign(style.font.design)
+            .tint(style.accent)
+            .environment(\.colorScheme, LookTokens(style: style).scheme)
+            .frame(maxWidth: .infinity, alignment: Alignment(horizontal: hugs, vertical: .center))
     }
 }
 
-/// One strip's contents: the app's menu titles, or an opened menu's items.
+/// One tray's contents: the app's menu titles, or an opened menu's items.
 struct AppMenuStripView: View {
     @ObservedObject var model: AppMenuModel
     let height: CGFloat
-    var tucked: (leading: CGFloat, trailing: CGFloat) = (0, 0)
+    var hugs: HorizontalAlignment = .leading
 
     @State private var leaveTask: Task<Void, Never>?
 
-    /// As many rows as fit, up to three, sharing the full height.
-    private var rows: Int { max(1, min(StripLook.maxRows, Int(height / StripLook.minRowHeight))) }
-    private var rowHeight: CGFloat { floor(height / CGFloat(rows)) }
+    private var rows: Int {
+        min(model.items.count, max(1, min(TrayLook.maxRows, Int((height - 8) / TrayLook.rowHeight))))
+    }
 
     var body: some View {
-        StripTile(tucked: tucked) {
-            if model.path.isEmpty {
-                titles
-            } else {
-                HStack(spacing: 0) {
-                    breadcrumb
-                    CellLine(vertical: true, inset: 10)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        LazyHGrid(rows: Array(repeating: GridItem(.fixed(rowHeight), spacing: 0), count: rows), spacing: 0) {
-                            ForEach(model.items) { item in
-                                MenuCell(item: item, height: rowHeight) { model.select(item) }
-                            }
-                        }
-                    }
-                    .id(model.path.map(\.id))   // each menu starts scrolled to its beginning
-                }
-            }
+        MenuTray(hugs: hugs) {
+            if model.path.isEmpty { titles } else { opened }
         }
-        .animation(.easeOut(duration: 0.12), value: model.path.map(\.id))
+        .animation(.easeOut(duration: 0.16), value: model.path.map(\.id))
         .onHover { inside in
             leaveTask?.cancel()
             if inside {
                 if model.path.isEmpty { model.reload() }   // menus change with the app's state
             } else if !model.path.isEmpty {
-                // Wander off for a while and the strip folds back to the menu titles.
+                // Wander off for a while and the tray folds back to the menu titles.
                 leaveTask = Task {
                     try? await Task.sleep(for: .seconds(4))
                     guard !Task.isCancelled else { return }
@@ -235,118 +225,101 @@ struct AppMenuStripView: View {
         }
     }
 
-    /// The menu bar, sideways: the app, then one full-height cell per menu title.
+    /// The app's icon, then its menu titles. Scrolls only when they don't fit.
     private var titles: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 4) {
             if let icon = model.appIcon {
-                Image(nsImage: icon).resizable().frame(width: 20, height: 20)
-                    .frame(width: 40).frame(maxHeight: .infinity)
+                Image(nsImage: icon).resizable().interpolation(.high).frame(width: 30, height: 30)
+                    .padding(.horizontal, 4)
                     .help(model.appName)
-                CellLine(vertical: true, inset: height * 0.3)
             }
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 0) {
-                    ForEach(model.topLevel) { item in
-                        TitleCell(title: item.title, bold: item.id == model.topLevel.first?.id) { model.select(item) }
-                            .disabled(!item.enabled)
-                        if item.id != model.topLevel.last?.id { CellLine(vertical: true, inset: height * 0.3) }
-                    }
-                }
-                .frame(height: height)
+            ViewThatFits(in: .horizontal) {
+                titleRow
+                ScrollView(.horizontal, showsIndicators: false) { titleRow }
             }
         }
     }
 
-    /// Left column of an opened menu: back to the parent menu.
-    private var breadcrumb: some View {
-        TitleCell(title: model.path.last?.title ?? "", symbol: "chevron.left", bold: true,
-                  caption: model.path.count > 1 ? model.path.dropLast().map(\.title).joined(separator: " › ") : nil,
-                  action: model.back)
-            .help("Back")
-            .frame(maxWidth: 140)
+    private var titleRow: some View {
+        HStack(spacing: 0) {
+            ForEach(model.topLevel) { item in
+                TrayButton(title: item.title, bold: item.id == model.topLevel.first?.id) { model.select(item) }
+                    .disabled(!item.enabled)
+            }
+        }
+    }
+
+    /// An opened menu: the way back, then its items in two rows.
+    private var opened: some View {
+        let columns = CGFloat((model.items.count + rows - 1) / max(1, rows))
+        return HStack(spacing: 8) {
+            TrayButton(title: model.path.last?.title ?? "", symbol: "chevron.left", bold: true, filled: true, action: model.back)
+                .help(model.path.count > 1 ? "Back to \(model.path[model.path.count - 2].title)" : "Back")
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHGrid(rows: Array(repeating: GridItem(.fixed(TrayLook.rowHeight), spacing: 2), count: rows), spacing: 4) {
+                    ForEach(model.items) { item in TrayItem(item: item) { model.select(item) } }
+                }
+            }
+            .frame(maxWidth: columns * TrayLook.itemWidth + max(0, columns - 1) * 4)
+            .id(model.path.map(\.id))   // each menu starts scrolled to its beginning
+        }
     }
 }
 
-/// A short hairline between cells: it stops before the cell's edges, like the
-/// separators in a native menu, so the cells read as one surface.
-private struct CellLine: View {
-    let vertical: Bool
-    var inset: CGFloat = 6
-    var body: some View {
-        Rectangle().fill(StripLook.line)
-            .frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
-            .padding(vertical ? .vertical : .horizontal, inset)
-    }
-}
-
-/// A menu title as a full-height cell, highlighted like an open menu on hover.
-private struct TitleCell: View {
+/// A menu title, or the way back from an opened menu: a soft pill under the pointer.
+private struct TrayButton: View {
     let title: String
     var symbol: String? = nil
     var bold = false
-    var caption: String? = nil
+    var filled = false
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
-                    if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .bold)) }
-                    Text(title).font(.system(size: 12, weight: bold ? .semibold : .regular)).lineLimit(1)
-                }
-                if let caption {
-                    Text(caption).font(.system(size: 10)).lineLimit(1)
-                        .foregroundStyle(hovering ? Color.white.opacity(0.8) : Color.secondary)
-                }
+            HStack(spacing: 5) {
+                if let symbol { Image(systemName: symbol).font(.system(size: 10, weight: .bold)) }
+                Text(title).font(.system(size: 13, weight: bold ? .semibold : .regular)).lineLimit(1)
             }
-            .padding(.horizontal, 12)
-            .frame(maxHeight: .infinity)
-            .foregroundStyle(hovering ? Color.white : Color.primary)
-            .background(hovering ? Color.accentColor : .clear)
-            .contentShape(Rectangle())
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(Capsule().fill(.primary.opacity(hovering ? 0.16 : filled ? 0.09 : 0)))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .fixedSize(horizontal: true, vertical: false)
+        .fixedSize()
         .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.1), value: hovering)
     }
 }
 
-/// A menu item as a bordered cell: check, title, shortcut or ›.
-private struct MenuCell: View {
+/// One item of an opened menu: check, title, shortcut or ›.
+private struct TrayItem: View {
     let item: AppMenuItem
-    let height: CGFloat
     let action: () -> Void
     @State private var hovering = false
 
-    private var highlighted: Bool { hovering && item.enabled }
-
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 4) {
-                Image(systemName: "checkmark").font(.system(size: 9, weight: .bold))
-                    .opacity(item.isChecked ? 1 : 0)
-                Text(item.title).font(.system(size: 12)).lineLimit(1)
+            HStack(spacing: 5) {
+                if item.isChecked { Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)) }
+                Text(item.title).font(.system(size: 12.5)).lineLimit(1)
                 Spacer(minLength: 8)
                 if let shortcut = item.shortcut {
-                    Text(shortcut).font(.system(size: 11))
-                        .foregroundStyle(highlighted ? Color.white.opacity(0.85) : Color.secondary)
+                    Text(shortcut).font(.system(size: 11)).foregroundStyle(.secondary)
                 } else if item.hasSubmenu {
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
                 }
             }
-            .padding(.leading, 6)
-            .padding(.trailing, 10)
-            .frame(width: StripLook.itemWidth, height: height)
-            .foregroundStyle(highlighted ? Color.white : Color.primary)
-            .background(highlighted ? Color.accentColor : .clear)
-            .overlay(alignment: .trailing) { CellLine(vertical: true, inset: 5) }
-            .overlay(alignment: .bottom) { CellLine(vertical: false, inset: 10) }
+            .padding(.horizontal, 10)
+            .frame(width: TrayLook.itemWidth, height: TrayLook.rowHeight)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(.primary.opacity(hovering && item.enabled ? 0.16 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(!item.enabled)
-        .opacity(item.enabled ? 1 : 0.45)
+        .opacity(item.enabled ? 1 : 0.4)
         .onHover { hovering = $0 }
     }
 }
@@ -402,7 +375,7 @@ enum StripOwners {
     }
 }
 
-/// Places a strip on each side of the Dock, at exactly the height windows leave
+/// Places a floating tray on each side of the Dock, inside the space windows leave
 /// clear, each showing the menus of the window snapped above it.
 @MainActor
 final class AppMenuStripController {
@@ -457,13 +430,18 @@ final class AppMenuStripController {
         layout()
     }
 
-    /// Where a strip goes, or nil when there's no room. Pure; screen coordinates (bottom-left origin).
+    /// The free space a tray floats in, or nil when there's no room. Pure; screen coordinates (bottom-left origin).
     nonisolated static func frame(_ side: Side, screen: CGRect, dockFrame: CGRect, reserved: CGFloat) -> CGRect? {
-        // Edge to edge: from the Dock's side to the screen's side, nothing left over.
-        let minX = side == .right ? dockFrame.maxX : screen.minX
-        let maxX = side == .right ? screen.maxX : dockFrame.minX
-        guard reserved >= 44, maxX - minX >= minimumWidth else { return nil }
-        return CGRect(x: minX, y: screen.minY, width: maxX - minX, height: reserved).integral
+        let minX = side == .right ? dockFrame.maxX + TrayLook.gap : screen.minX + TrayLook.gap
+        let maxX = side == .right ? screen.maxX - TrayLook.gap : dockFrame.minX - TrayLook.gap
+        guard reserved >= 52, maxX - minX >= minimumWidth else { return nil }
+        // Beside a floating Dock the tray lines up with it; beside an edge Dock it
+        // floats just off the screen's bottom.
+        let floating = dockFrame.minY > screen.minY
+        let bottom = floating ? dockFrame.minY : screen.minY + 6
+        let space = dockFrame.maxY - bottom - (floating ? 0 : 4)
+        let height = min(space, TrayLook.maxHeight)
+        return CGRect(x: minX, y: bottom + (space - height) / 2, width: maxX - minX, height: height).integral
     }
 
     /// Called when the Dock moves, resizes, hides or goes full screen, and every second.
@@ -509,30 +487,29 @@ final class AppMenuStripController {
             }
             if strip.panel == nil { strip.panel = makePanel() }
             guard let panel = strip.panel else { continue }
-            // Reach under the Dock's flared side so strip and Dock meet with no gap.
-            let overlap = StripLook.dockOverlap
-            let frame = strip.side == .right
-                ? CGRect(x: visible.minX - overlap, y: visible.minY, width: visible.width + overlap, height: visible.height)
-                : CGRect(x: visible.minX, y: visible.minY, width: visible.width + overlap, height: visible.height)
-            let tucked: (CGFloat, CGFloat) = strip.side == .right ? (overlap, 0) : (0, overlap)
+            let frame = visible
             if panel.frame.size != frame.size || panel.contentView == nil || strip.showingPermission != needsPermission {
                 strip.showingPermission = needsPermission
-                let host: NSView = needsPermission
-                    ? NSHostingView(rootView: AccessibilityNeededView(tucked: tucked))
-                    : NSHostingView(rootView: AppMenuStripView(model: strip.model, height: frame.height, tucked: tucked))
-                (host as? NSHostingView<AccessibilityNeededView>)?.sizingOptions = []
-                (host as? NSHostingView<AppMenuStripView>)?.sizingOptions = []
-                panel.contentView = host
+                let hugs: HorizontalAlignment = strip.side == .right ? .leading : .trailing
+                panel.contentView = needsPermission
+                    ? host(AccessibilityNeededView(hugs: hugs))
+                    : host(AppMenuStripView(model: strip.model, height: frame.height, hugs: hugs))
             }
             if panel.frame != frame { panel.setFrame(frame, display: true) }
             if !panel.isVisible { panel.orderFrontRegardless() }
         }
     }
 
+    private func host<V: View>(_ view: V) -> NSView {
+        let host = NSHostingView(rootView: view.injecting(state))
+        host.sizingOptions = []
+        return host
+    }
+
     private func makePanel() -> NSPanel {
         let panel = StripPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                                backing: .buffered, defer: false)
-        // Just below the Dock, which draws over the part tucked under it.
+        // Just below the Dock, so magnified icons and labels pass over it.
         panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
         // No .fullScreenAuxiliary: in full screen there is no free strip.
         panel.collectionBehavior = [.canJoinAllSpaces, .stationary, .ignoresCycle]
@@ -545,12 +522,12 @@ final class AppMenuStripController {
     }
 }
 
-/// Shown in a strip while CleanSpace can't use Accessibility: without it
+/// Shown in a tray while CleanSpace can't use Accessibility: without it
 /// windows slide under the Dock and app menus can't be read.
 struct AccessibilityNeededView: View {
-    var tucked: (leading: CGFloat, trailing: CGFloat) = (0, 0)
+    var hugs: HorizontalAlignment = .leading
     var body: some View {
-        StripTile(tucked: tucked) {
+        MenuTray(hugs: hugs) {
             HStack(spacing: 10) {
                 Image(systemName: "hand.raised.fill").font(.system(size: 15)).foregroundStyle(.orange)
                 VStack(alignment: .leading, spacing: 1) {
@@ -558,12 +535,11 @@ struct AccessibilityNeededView: View {
                     Text("Keeps windows above the Dock and shows app menus here.")
                         .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(2)
                 }
-                Spacer(minLength: 6)
+                .frame(maxWidth: 230, alignment: .leading)
                 Button("Open Settings") { WindowManager.requestAccess() }
                     .controlSize(.small)
             }
-            .padding(.horizontal, 14)
-            .frame(maxHeight: .infinity)
+            .padding(.horizontal, 6)
         }
     }
 }

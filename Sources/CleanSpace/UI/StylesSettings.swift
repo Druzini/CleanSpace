@@ -111,54 +111,24 @@ private struct StyleEditor: View {
                     }
                     Spacer()
                     if style.isBuiltIn {
-                        Button("Restore Defaults") { styles.resetToPreset(style.id) }
+                        Button("Restore Defaults") {
+                            styles.resetToPreset(style.id)
+                            styles.fillPhotos(from: .shared)
+                        }
                     }
                 }
             }
 
             Section("Wallpaper") {
-                Picker("Scene", selection: $style.wallpaper) {
-                    ForEach(BuiltInWallpaper.allCases) { Text($0.title).tag($0) }
-                }
-                .disabled(style.customWallpaperPath != nil || style.gradient != nil)
-                HStack {
-                    Menu(style.gradient == nil ? "Gradient" : "Gradient: On") {
-                        ForEach(GradientWallpaper.presets, id: \.name) { preset in
-                            Button(preset.name) { useGradient(preset.gradient) }
-                        }
-                        if let path = style.customWallpaperPath, let analysis = PhotoLibrary.shared.analysis(atPath: path) {
-                            Divider()
-                            Button("From This Photo's Colors") { useGradient(.from(analysis)) }
-                        }
-                        if style.gradient != nil {
-                            Divider()
-                            Button("No Gradient") { style.gradient = nil }
-                        }
-                    }
-                    .fixedSize()
-                    if style.gradient != nil {
-                        Button("Shuffle") { style.gradient?.seed = Int.random(in: 1...9999) }
-                        Spacer()
-                        Toggle("Slow motion", isOn: Binding(get: { style.gradient?.animated ?? false },
-                                                            set: { style.gradient?.animated = $0 }))
-                    } else {
-                        Spacer()
-                    }
-                }
                 HStack {
                     if let path = style.customWallpaperPath {
                         Text(PhotoLibrary.shared.photo(atPath: path)?.credit ?? URL(fileURLWithPath: path).lastPathComponent)
                             .lineLimit(1).truncationMode(.middle)
-                        Spacer()
-                        Button("Use Built-in Scene") { style.customWallpaperPath = nil }
-                    } else {
-                        Spacer()
                     }
+                    Spacer()
                     Button("Choose Image…") { chooseImage() }
                 }
-                PhotoGallery(selectedPath: Binding(get: { style.customWallpaperPath },
-                                                   set: { style.customWallpaperPath = $0; if $0 != nil { style.gradient = nil } }),
-                             useColors: { useGradient(.from($0)) })
+                PhotoGallery(selectedPath: $style.customWallpaperPath)
                 LabeledContent("Dim") { Slider(value: $style.dim, in: 0...0.6) }
             }
 
@@ -232,19 +202,12 @@ private struct StyleEditor: View {
         .formStyle(.grouped)
     }
 
-    /// A gradient replaces the photo (the photo stays in the library).
-    private func useGradient(_ gradient: GradientWallpaper) {
-        style.customWallpaperPath = nil
-        style.gradient = gradient
-    }
-
     private func chooseImage() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.directoryURL = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
         guard panel.runModal() == .OK, let url = panel.url else { return }
         style.customWallpaperPath = url.path
-        style.gradient = nil
         // Copy it into the library, so it's analysed and keeps working if the original moves.
         Task {
             let library = PhotoLibrary.shared

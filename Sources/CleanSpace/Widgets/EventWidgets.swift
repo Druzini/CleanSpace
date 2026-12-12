@@ -62,10 +62,22 @@ struct CalendarAgenda {
     /// The first event after the shown range, for "nothing today" days.
     let later: EventRow?
 
-    init(events: [EventRow], now: Date, days count: Int, hidden: Set<String> = [], calendar: Calendar = .current) {
+    /// How many events fill a calendar widget of this size (grid cells), the last one partly
+    /// showing so it's clear the list scrolls.
+    static func capacity(_ size: WidgetSize) -> Int {
+        let list = Double(size.h) * 46 - 16 - 68      // minus the gap, the header and the padding
+        return max(1, Int((list / 44).rounded(.up)))
+    }
+
+    /// `count` days from today. When those hold fewer than `atLeast` events the agenda goes on,
+    /// whole days at a time, so a bigger widget shows more instead of empty space.
+    init(events: [EventRow], now: Date, days count: Int, atLeast: Int = 0, hidden: Set<String> = [], calendar: Calendar = .current) {
         let shown = events.filter { !hidden.contains($0.calendarID) && $0.end > now }.sorted { $0.start < $1.start }
         let startOfToday = calendar.startOfDay(for: now)
-        let limit = calendar.date(byAdding: .day, value: max(1, count), to: startOfToday)!
+        var limit = calendar.date(byAdding: .day, value: max(1, count), to: startOfToday)!
+        while shown.count(where: { $0.start < limit }) < atLeast, let following = shown.first(where: { $0.start >= limit }) {
+            limit = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: following.start))!
+        }
         let inRange = shown.filter { $0.start < limit }
         let grouped = Dictionary(grouping: inRange) { calendar.startOfDay(for: max($0.start, now)) }
         days = grouped.keys.sorted().map { Day(date: $0, events: grouped[$0]!.sorted { ($0.allDay ? 0 : 1, $0.start) < ($1.allDay ? 0 : 1, $1.start) }) }
@@ -147,11 +159,11 @@ final class EventService: ObservableObject {
         refreshReminders()
     }
 
-    /// Loads two weeks of events; each widget filters to its own range.
+    /// Loads two months of events; each widget filters to its own range.
     func refreshEvents() {
         guard hasCalendar else { return }
         let start = Calendar.current.startOfDay(for: .now)
-        let end = Calendar.current.date(byAdding: .day, value: 14, to: start)!
+        let end = Calendar.current.date(byAdding: .day, value: 60, to: start)!
         let predicate = store.predicateForEvents(withStart: start, end: end, calendars: nil)
         events = store.events(matching: predicate)
             .filter { $0.endDate > .now }
@@ -249,7 +261,8 @@ struct CalendarWidget: View {
         case .granted:
             guard service.eventsLoaded else { return .loading }
             return .agenda(CalendarAgenda(events: service.events, now: now,
-                                          days: Int(widget.string("days", "3")) ?? 3, hidden: hidden))
+                                          days: Int(widget.string("days", "3")) ?? 3,
+                                          atLeast: CalendarAgenda.capacity(widget.size), hidden: hidden))
         }
     }
 
@@ -460,7 +473,7 @@ struct CalendarContent: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(compact ? "Free today" : "No events coming up")
                     .font(theme.type.title(14)).foregroundStyle(theme.m3.onSurface)
-                if let later = agenda.later ?? agenda.days.first?.events.first {
+                if let later = agenda.days.first?.events.first ?? agenda.later {
                     Text("Next: \(later.title) · \(CalendarAgenda.dayTitle(later.start))\(later.allDay ? "" : ", " + later.start.formatted(date: .omitted, time: .shortened))")
                         .font(theme.type.body(11)).foregroundStyle(theme.m3.onSurfaceVariant).lineLimit(2)
                 }

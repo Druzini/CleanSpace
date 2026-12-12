@@ -147,6 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var styleEdits: AnyCancellable?
     private var wallpaperEdits: AnyCancellable?
     private var analysisObserver: NSObjectProtocol?
+    private var libraryEdits: AnyCancellable?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Log.app.notice("launch: accessibility \(AXIsProcessTrusted() ? "trusted" : "missing", privacy: .public)")
@@ -223,6 +224,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wallpaperEdits = state.styles.$styles.dropFirst().receive(on: RunLoop.main).sink { [weak self] styles in
             for id in photoChanges.changed(in: styles) { self?.state.home.compose(styleID: id) }
         }
+        // Every style has a photo: also after the first import, or when one is removed.
+        state.styles.fillPhotos(from: .shared)
+        libraryEdits = PhotoLibrary.shared.$photos.dropFirst().receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.state.styles.fillPhotos(from: .shared) }
         analysisObserver = NotificationCenter.default.addObserver(forName: PhotoAnalysisIndex.didChange, object: nil,
                                                                   queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.state.home.analysisArrived() }

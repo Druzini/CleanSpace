@@ -3,8 +3,8 @@ import SwiftUI
 
 /// Colors a style takes from its background: the accent, the color widgets are
 /// tinted with, and whether the wallpaper reads as light (under the widgets and
-/// under the headline). Built-in scenes keep their hand-picked colors; photos and
-/// gradients get theirs from their palette.
+/// under the headline). Built-in scenes keep their hand-picked colors; photos
+/// get theirs from their palette.
 struct DerivedColors: Equatable {
     /// Buttons, selection, the Dock's highlight. Always readable on the widgets.
     var accent: SIMD3<Double>
@@ -20,6 +20,13 @@ struct DerivedColors: Equatable {
 }
 
 enum ColorEngine {
+    /// "#RRGGBB" as 0…1 components.
+    static func rgb(_ hex: String) -> SIMD3<Double>? {
+        let s = hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
+        guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
+        return SIMD3(Double((v >> 16) & 0xFF), Double((v >> 8) & 0xFF), Double(v & 0xFF)) / 255
+    }
+
     /// Derived colors for the style's background, or nil for a built-in scene
     /// (or a photo not analysed yet), which keep the style's own colors.
     static func derive(_ style: Style) -> DerivedColors? {
@@ -28,13 +35,6 @@ enum ColorEngine {
             guard let a = PhotoAnalysisIndex.shared.analysis(atPath: path) else { return nil }
             return derive(palette: a.palette, luminance: a.luminance * keep, topLuminance: a.topLuminance * keep,
                           widgetsDark: widgetsAreDark(style, light: a.luminance * keep > 0.6), warmth: a.warmth)
-        }
-        if let g = style.gradient {
-            let mesh = g.meshColors
-            let top = mesh[0..<3].map(GradientWallpaper.luminance).reduce(0, +) / 3
-            let lum = g.averageLuminance
-            return derive(palette: g.colors, luminance: lum * keep, topLuminance: top * keep,
-                          widgetsDark: widgetsAreDark(style, light: lum * keep > 0.6), warmth: nil)
         }
         return nil
     }
@@ -50,7 +50,7 @@ enum ColorEngine {
 
     static func derive(palette: [String], luminance: Double, topLuminance: Double,
                        widgetsDark: Bool, warmth: Double?) -> DerivedColors {
-        let colors = palette.compactMap(GradientWallpaper.rgb)
+        let colors = palette.compactMap(rgb)
         // The most colorful color that isn't nearly black or white carries the mood.
         let scored = colors.map { c -> (SIMD3<Double>, Double) in
             let hsl = HSL(c)

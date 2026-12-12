@@ -1,3 +1,4 @@
+import Combine
 import SwiftUI
 
 // MARK: - Building blocks
@@ -81,12 +82,10 @@ struct Style: Codable, Identifiable, Hashable {
     var tagline: String
     var wallpaper: BuiltInWallpaper
     var customWallpaperPath: String?
-    /// A gradient made from colors. Used when there's no photo; wins over the built-in scene.
-    var gradient: GradientWallpaper? = nil
     var dim: Double
     var look: WidgetLook
     var accentHex: String
-    /// The user picked the accent by hand. Otherwise photos and gradients choose it.
+    /// The user picked the accent by hand. Otherwise the photo chooses it.
     var manualAccent: Bool? = nil
     var font: StyleFont
     var headline: Headline
@@ -138,6 +137,33 @@ enum StylePresets {
     ]
 
     static let defaultID = "minimal"
+
+    /// The library photo (by its Unsplash id) that suits each built-in style.
+    static func photoID(for styleID: String) -> String? {
+        switch styleID {
+        case "minimal": "-g7axSVst6Y"   // violet peaks
+        case "focus": "78A265wPiO4"     // misty green hills
+        case "media": "h8nxGssjQXs"     // a car under the stars
+        case "gaming": "3l3RwQdHRHg"    // northern lights in an ice canyon
+        case "work": "T3vQ2Zdq4Fs"      // a quiet green coast
+        default: nil
+        }
+    }
+
+    /// Every style gets a photo: one whose photo is missing (or was never chosen) takes its
+    /// default from the library, or any library photo. An empty library changes nothing.
+    static func withPhotos(_ styles: [Style], library: [LibraryPhoto], path: (LibraryPhoto) -> String,
+                           exists: (String) -> Bool) -> [Style] {
+        guard !library.isEmpty else { return styles }
+        return styles.enumerated().map { index, style in
+            if let current = style.customWallpaperPath, exists(current) { return style }
+            var style = style
+            let wanted = photoID(for: style.id)
+            let photo = library.first { wanted != nil && $0.unsplashID == wanted } ?? library[index % library.count]
+            style.customWallpaperPath = path(photo)
+            return style
+        }
+    }
 
     /// Default widget layout for a style, resolved on a grid. Widgets that can't
     /// be placed (a very small screen) are left out.
@@ -295,8 +321,23 @@ final class StyleStore: ObservableObject {
 
     var active: Style { style(activeID) ?? styles[0] }
 
-    /// A style shown on the desktop without switching to it (the picker's live
-    /// preview). Nothing outside the home screen changes while previewing.
+    /// The Dock shape in use: announces a style switch *and* an edit of the style in use.
+    var activeDockShape: AnyPublisher<DockShape, Never> {
+        $styles.combineLatest($activeID)
+            .compactMap { styles, id in styles.first { $0.id == id }?.dockShape }
+            .removeDuplicates()
+            .eraseToAnyPublisher()
+    }
+
+    /// Gives styles without a (still existing) photo one from the library.
+    func fillPhotos(from library: PhotoLibrary) {
+        let filled = StylePresets.withPhotos(styles, library: library.photos, path: { library.url(of: $0).path },
+                                             exists: { FileManager.default.fileExists(atPath: $0) })
+        if filled != styles { styles = filled }
+    }
+
+    /// A style shown on the desktop just before it becomes the active one (the first
+    /// step of an animated switch). Nothing outside the home screen changes yet.
     @Published private(set) var previewID: String?
     /// How the home screen animates to the style now shown. Set just before it changes.
     private(set) var transition: StyleTransition = .none
