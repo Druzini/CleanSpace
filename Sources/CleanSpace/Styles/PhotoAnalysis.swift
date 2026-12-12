@@ -61,6 +61,22 @@ struct PhotoAnalysis: Codable, Hashable {
 }
 
 enum PhotoAnalyzer {
+    /// Vision blocks its thread while it waits for others. On Swift's small shared pool, a few
+    /// analyses at once can wait for each other forever, so they take turns on a queue of their own.
+    private static let queue = DispatchQueue(label: "app.cleanspace.photo-analysis", qos: .utility)
+
+    static func analysis(of url: URL) async -> PhotoAnalysis? {
+        await inTurn { analyze(url) }
+    }
+
+    static func analysis(of image: CGImage) async -> PhotoAnalysis? {
+        await inTurn { analyze(image) }
+    }
+
+    private static func inTurn(_ work: @escaping @Sendable () -> PhotoAnalysis?) async -> PhotoAnalysis? {
+        await withCheckedContinuation { done in queue.async { done.resume(returning: work()) } }
+    }
+
     /// Analyses the image file. Runs Vision; call off the main thread.
     static func analyze(_ url: URL) -> PhotoAnalysis? {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }

@@ -221,7 +221,7 @@ final class PhotoLibrary: ObservableObject {
         var changed = false
         for photo in photos where analyses[photo.id]?.version != PhotoAnalysis.currentVersion {
             let url = url(of: photo)
-            if let result = await Task.detached(priority: .utility, operation: { PhotoAnalyzer.analyze(url) }).value {
+            if let result = await PhotoAnalyzer.analysis(of: url) {
                 analyses[photo.id] = result
                 changed = true
             }

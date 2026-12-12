@@ -97,8 +97,8 @@ struct PhotoAnalysisTests {
         }
     }
 
-    @Test func findsMassesAndLight() throws {
-        let a = try #require(PhotoAnalyzer.analyze(try Self.forest()))
+    @Test func findsMassesAndLight() async throws {
+        let a = try #require(await PhotoAnalyzer.analysis(of: try Self.forest()))
         #expect(a.version == 3)
         #expect(a.mass(column: 1, row: 5) > 0.6 && a.mass(column: 14, row: 5) > 0.6)
         #expect(a.light(column: 7, row: 5) > 0.6)
@@ -106,8 +106,8 @@ struct PhotoAnalysisTests {
         #expect(a.brightness?.count == PhotoAnalysis.columns * PhotoAnalysis.rows)
     }
 
-    @Test func findsTheHorizon() throws {
-        let a = try #require(PhotoAnalyzer.analyze(try Self.twoBands(split: 0.55)))
+    @Test func findsTheHorizon() async throws {
+        let a = try #require(await PhotoAnalyzer.analysis(of: try Self.twoBands(split: 0.55)))
         #expect(abs((a.horizon ?? -1) - 0.55) < 0.08)
         #expect(a.mass(column: 8, row: 8) > 0.6)
     }
@@ -135,8 +135,8 @@ struct PhotoAnalysisTests {
         return try #require(ctx.makeImage())
     }
 
-    @Test func findsBrightnessColorsAndTheBusyCorner() throws {
-        let a = try #require(PhotoAnalyzer.analyze(try Self.scene()))
+    @Test func findsBrightnessColorsAndTheBusyCorner() async throws {
+        let a = try #require(await PhotoAnalyzer.analysis(of: try Self.scene()))
         #expect(a.isDark)
         #expect(a.mood.contains(.dark) && a.mood.contains(.calm))
         #expect((3...5).contains(a.palette.count))
