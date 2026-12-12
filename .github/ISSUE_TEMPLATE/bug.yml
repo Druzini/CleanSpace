@@ -1,0 +1,20 @@
+name: Something is broken
+description: Report a bug
+labels: [bug]
+body:
+  - type: textarea
+    attributes:
+      label: What happened, and what did you expect?
+      description: Steps to see it again help the most. Check pictures and logs for private details.
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: macOS version and Mac
+      placeholder: macOS 15.2, MacBook Air M2
+    validations:
+      required: true
+  - type: input
+    attributes:
+      label: CleanSpace version
+      description: Settings ▸ About

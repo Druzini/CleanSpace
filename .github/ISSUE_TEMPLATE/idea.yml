@@ -1,0 +1,9 @@
+name: Idea
+description: Suggest a feature, a widget or a style
+labels: [enhancement]
+body:
+  - type: textarea
+    attributes:
+      label: What would you like to do?
+    validations:
+      required: true

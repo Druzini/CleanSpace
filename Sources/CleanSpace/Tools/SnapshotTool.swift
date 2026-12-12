@@ -22,6 +22,8 @@ enum SnapshotTool {
         var picker = false
         /// Every step of the first-run setup, and three suggested desktops, from this Mac's real usage.
         var setup = false
+        /// The README's pictures: built-in styles with the starter photos, sample content and Apple's apps only.
+        var readme = false
         /// Render the home screens in edit mode (handles, dots).
         var editing = false
         var wait: TimeInterval = 1.5
@@ -71,6 +73,7 @@ enum SnapshotTool {
                 if size == options.sizes[0] { sheet.append((style.name, rep)) }
                 print("✓ \(name)  \(report(state: state, size: size))")
             }
+            if options.readme && size == options.sizes[0] { renderReadme(state, size: size, out: options.out) }
             if options.setup && size == options.sizes[0] { renderSetup(state, size: size, out: options.out) }
             if options.picker && size == options.sizes[0] {
                 let strip = StyleList(choose: { _ in }, edit: {}, close: {}).injecting(state)
@@ -720,6 +723,23 @@ enum SnapshotTool {
     }
 
     /// A new AppState over a private, empty data folder (optionally seeded with the user's files).
+    private static func renderReadme(_ state: AppState, size: CGSize, out: URL) {
+        state.home.updateScreen(size)
+        var ready = false
+        Task { await PhotoLibrary.shared.addStarterPhotos(from: URL(fileURLWithPath: "Assets/Wallpapers")); ready = true }
+        while !ready { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        state.styles.fillPhotos(from: .shared)
+        // Widgets that would show this Mac's files, apps or mail stay out.
+        let safe: Set<WidgetKind> = [.clock, .weather, .calendar, .nowPlaying, .notes, .todo, .pomodoro, .system]
+        let dock = ["Safari", "Mail", "Calendar", "Notes", "Music", "Photos", "Maps"].map { $0 == "Safari" ? "/Applications/Safari.app" : "/System/Applications/\($0).app" }
+        for id in ["minimal", "focus", "media", "work"] {
+            guard let style = state.styles.style(id), let plan = StylePresets.plan(for: id) else { continue }
+            let widgets = state.home.arrangement(of: plan.filter { safe.contains($0.kind) }, for: style)
+            let view = DeskPreview(style: style, widgets: widgets, dock: dock, screen: size, width: size.width).injecting(state)
+            if let rep = render(view, size: size, wait: 1.5) { write(rep, to: out.appendingPathComponent("readme-\(id).png")); print("✓ readme \(id)") }
+        }
+    }
+
     private static func renderSetup(_ state: AppState, size: CGSize, out: URL) {
         state.home.updateScreen(size)
         let model = SetupModel()
@@ -905,6 +925,7 @@ enum SnapshotTool {
             case "--from-user": o.fromUser = true
             case "--picker": o.picker = true
             case "--setup": o.setup = true
+            case "--readme": o.readme = true
             case "--editing": o.editing = true
             case "--colors": o.colorSheet = true
             case "--layout": o.layoutSheet = true

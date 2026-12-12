@@ -4,7 +4,7 @@ import SwiftUI
 /// sidebar with the account on top and colored icons, and a detail pane that
 /// opens with the section's icon, name and a line about it.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case account, general, styles, dock, permissions, workspaces, cleanup, license, diagnostics, about
+    case account, general, styles, dock, permissions, workspaces, cleanup, diagnostics, about
     var id: String { rawValue }
 
     var title: String {
@@ -16,7 +16,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .permissions: "Permissions"
         case .workspaces: "Workspaces"
         case .cleanup: "Cleanup"
-        case .license: "License"
         case .diagnostics: "Diagnostics"
         case .about: "About"
         }
@@ -31,7 +30,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .permissions: "hand.raised.fill"
         case .workspaces: "square.stack.3d.up.fill"
         case .cleanup: "wand.and.stars"
-        case .license: "key.fill"
         case .diagnostics: "stethoscope"
         case .about: "info.circle.fill"
         }
@@ -47,7 +45,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .permissions: Color(red: 0.2, green: 0.47, blue: 0.96)
         case .workspaces: Color(red: 0.2, green: 0.47, blue: 0.96)
         case .cleanup: Color(red: 0.98, green: 0.58, blue: 0.0)
-        case .license: Color(red: 0.2, green: 0.73, blue: 0.35)
         case .diagnostics: Color(red: 0.95, green: 0.26, blue: 0.27)
         case .about: Color(white: 0.55)
         }
@@ -62,7 +59,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .permissions: "What macOS lets CleanSpace see, and why."
         case .workspaces: "Groups of apps, tabs and window layouts you open together."
         case .cleanup: "Tidy the Desktop and Downloads into place."
-        case .license: "Your CleanSpace license."
         case .diagnostics: "Permissions, logs and a report for support."
         case .about: "Version and credits."
         }
@@ -78,7 +74,6 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .permissions: "permissions privacy calendar reminders location accessibility allow access"
         case .workspaces: "workspace apps tabs browser windows layout"
         case .cleanup: "clean downloads desktop files"
-        case .license: "license key activate"
         case .diagnostics: "logs permissions report debug"
         case .about: "about version credits photos unsplash"
         }
@@ -139,7 +134,7 @@ struct SettingsView: View {
                     ForEach(panes.filter { [.workspaces, .cleanup].contains($0) }) { row($0) }
                 }
                 Section {
-                    ForEach(panes.filter { [.license, .diagnostics, .about].contains($0) }) { row($0) }
+                    ForEach(panes.filter { [.diagnostics, .about].contains($0) }) { row($0) }
                 }
             }
             .listStyle(.sidebar)
@@ -191,7 +186,6 @@ struct SettingsView: View {
         case .permissions: PermissionsSettings()
         case .workspaces: WorkspacesSettings()
         case .cleanup: CleanupSettings()
-        case .license: LicenseSettings()
         case .diagnostics: DiagnosticsSettings()
         case .about: AboutSettings()
         }
@@ -573,31 +567,7 @@ private struct CleanupSettings: View {
     }
 }
 
-// MARK: - License
-
-private struct LicenseSettings: View {
-    @EnvironmentObject private var license: LicenseManager
-    @State private var key = ""
-    @State private var message: String?
-
-    var body: some View {
-        Form {
-            SettingsPaneHeader(pane: .license)
-            LabeledContent("Status") { LicenseBadge(status: license.status) }
-            if case .licensed = license.status {
-                Button("Deactivate License") { license.deactivate() }
-            } else {
-                TextField("License key", text: $key, prompt: Text("CS-XXXX-XXXX-XXXX-XXXX"))
-                Button("Activate") {
-                    Task { message = await license.activate(key: key) ? "Activated. Thank you!" : "That key isn't valid." }
-                }
-                if let message { Text(message).foregroundStyle(.secondary) }
-            }
-        }
-        .formStyle(.grouped)
-    }
-}
-
+// MARK: - Shortcut
 
 private struct CommandShortcutPicker: View {
     @State private var choice = HotKeyChoice.current

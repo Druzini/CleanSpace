@@ -15,6 +15,7 @@ struct AboutSettings: View {
                     Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 112, height: 112)
                     Text("CleanSpace").font(.system(size: 24, weight: .bold))
                     Text(Self.version).foregroundStyle(.secondary).textSelection(.enabled)
+                    Text("Free and open source, under the GPL-3.0 license.").foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 10)

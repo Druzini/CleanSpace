@@ -5,18 +5,13 @@ struct MenuBarContent: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var cleaner: DesktopCleaner
     @EnvironmentObject private var store: WorkspaceStore
-    @EnvironmentObject private var license: LicenseManager
     @EnvironmentObject private var takeover: SystemTakeover
     @EnvironmentObject private var home: HomeStore
     @EnvironmentObject private var styles: StyleStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Text("CleanSpace").font(.headline)
-                Spacer()
-                LicenseBadge(status: license.status)
-            }
+            Text("CleanSpace").font(.headline)
 
             Text("Style").font(.caption).foregroundStyle(.secondary)
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 80), spacing: 6)], spacing: 6) {
@@ -60,7 +55,6 @@ struct MenuBarContent: View {
                 cleaner.cleanDesktop()
                 state.inbox.refresh()
             } label: { Label("Clean Desktop Now", systemImage: "wand.and.stars") }
-            .disabled(!license.isUnlocked)
             if cleaner.lastResult != nil {
                 Button { cleaner.undoLast() } label: { Label("Undo Last Clean", systemImage: "arrow.uturn.backward") }
             }
@@ -84,25 +78,5 @@ struct MenuBarContent: View {
         .buttonStyle(.borderless)
         .padding(14)
         .frame(width: 280)
-    }
-}
-
-struct LicenseBadge: View {
-    let status: LicenseManager.Status
-    var body: some View {
-        switch status {
-        case .licensed: Text("Pro").badgeStyle(.green)
-        case .trial(let days): Text("Trial · \(days)d").badgeStyle(.orange)
-        case .expired: Text("Expired").badgeStyle(.red)
-        }
-    }
-}
-
-private extension Text {
-    func badgeStyle(_ color: Color) -> some View {
-        self.font(.caption2.weight(.semibold))
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(color.opacity(0.2), in: Capsule())
-            .foregroundStyle(color)
     }
 }

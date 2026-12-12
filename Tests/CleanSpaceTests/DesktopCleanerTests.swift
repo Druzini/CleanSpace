@@ -45,10 +45,4 @@ struct DesktopCleanerTests {
         #expect(exists("Desktop/a.pdf"))
         #expect(exists("Desktop/b.png"))
     }
-
-    @Test func licenseKeyFormat() async {
-        let validator = OfflineFormatValidator()
-        #expect(await validator.validate(key: "CS-AB12-CD34-EF56-GH78") != nil)
-        #expect(await validator.validate(key: "nope") == nil)
-    }
 }
