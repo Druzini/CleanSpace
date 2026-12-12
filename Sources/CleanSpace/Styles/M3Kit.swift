@@ -354,8 +354,9 @@ struct WavyArc: Shape {
         let steps = max(2, Int(360 * progress))
         for i in 0...steps {
             let t = Double(i) / Double(steps) * progress
-            let a = t * 2 * .pi - .pi / 2
-            let r = radius + amplitude * sin(t * waves * 2 * .pi)
+            let a = CGFloat(t * 2 * Double.pi - Double.pi / 2)
+            let wave = CGFloat(t * waves * 2 * Double.pi)
+            let r: CGFloat = radius + amplitude * sin(wave)
             let pt = CGPoint(x: c.x + r * cos(a), y: c.y + r * sin(a))
             i == 0 ? p.move(to: pt) : p.addLine(to: pt)
         }

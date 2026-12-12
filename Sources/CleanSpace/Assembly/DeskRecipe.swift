@@ -112,7 +112,8 @@ enum RecipeMaker {
         wanted += lists.flatMap { $0.dropFirst() }
         for k in wanted where !kinds.contains(k) && kinds.count < room { kinds.append(k) }
         // The main interest has no widget of its own: the day ahead takes the lead.
-        let ordered = lists.first?.isEmpty == false ? kinds + essentials : essentials.prefix(1) + kinds + essentials.dropFirst()
+        let leads = lists.first?.isEmpty == false
+        let ordered: [WidgetKind] = leads ? kinds + essentials : [essentials[0]] + kinds + Array(essentials.dropFirst())
         return ordered.enumerated().map { i, k in
             let config: [String: String] = switch k {
             case .clock: ["greeting": "0"]     // the headline already greets

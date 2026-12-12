@@ -143,13 +143,8 @@ enum MediaPicker {
     /// that says it's playing beats one that can't say.
     static func pick(_ tracks: [MediaTrack]) -> MediaTrack? {
         func rank(_ t: MediaTrack) -> Int {
-            switch (t.isPlaying, t.source.isWeb) {
-            case (true, false): 0
-            case (true, true): 1
-            case (false, false): 2
-            case (nil, _): 3
-            case (false, true): 4
-            }
+            guard let playing = t.isPlaying else { return 3 }
+            return playing ? (t.source.isWeb ? 1 : 0) : (t.source.isWeb ? 4 : 2)
         }
         return tracks.enumerated().min { a, b in
             (rank(a.element), a.offset) < (rank(b.element), b.offset)
@@ -758,8 +753,10 @@ struct Equalizer: View {
             let t = context.date.timeIntervalSinceReferenceDate
             HStack(alignment: .bottom, spacing: 1.5) {
                 ForEach(0..<3, id: \.self) { i in
-                    let phase = sin(t * (5 + Double(i) * 1.7) + Double(i) * 2)
-                    Capsule().fill(color).frame(height: 3 + 7 * (0.5 + 0.5 * phase))
+                    let speed: Double = 5 + Double(i) * 1.7
+                    let phase: Double = sin(t * speed + Double(i) * 2)
+                    let height: CGFloat = 6.5 + 3.5 * CGFloat(phase)
+                    Capsule().fill(color).frame(height: height)
                 }
             }
             .frame(maxHeight: .infinity, alignment: .bottom)

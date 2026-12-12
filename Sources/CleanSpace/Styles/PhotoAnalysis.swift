@@ -174,9 +174,11 @@ enum PhotoAnalyzer {
             for col in 0..<cols {
                 let i = row * cols + col
                 guard !inSubject.contains(i) else { continue }
-                let around = [(col - 1, row), (col + 1, row), (col, row - 1), (col, row + 1)]
-                    .filter { $0.0 >= 0 && $0.0 < cols && $0.1 >= 0 && $0.1 < rows }
-                    .map { raw[$0.1 * cols + $0.0] }
+                var around: [Double] = []
+                if col > 0 { around.append(raw[i - 1]) }
+                if col < cols - 1 { around.append(raw[i + 1]) }
+                if row > 0 { around.append(raw[i - cols]) }
+                if row < rows - 1 { around.append(raw[i + cols]) }
                 let support = around.isEmpty ? 0 : around.reduce(0, +) / Double(around.count)
                 mass[i] = raw[i] * (0.5 + 0.5 * support)
             }
@@ -295,20 +297,25 @@ enum PhotoAnalyzer {
         var points: [SIMD3<Double>] = []
         points.reserveCapacity(count / 2 + 1)
         for i in Swift.stride(from: 0, to: count, by: 2) {
-            points.append(SIMD3(Double(pixels[i * 4]), Double(pixels[i * 4 + 1]), Double(pixels[i * 4 + 2])) / 255)
+            let r = Double(pixels[i * 4]), g = Double(pixels[i * 4 + 1]), b = Double(pixels[i * 4 + 2])
+            points.append(SIMD3<Double>(r, g, b) / 255)
         }
         guard !points.isEmpty else { return [] }
         // Spread the starting centers along brightness, so runs are repeatable.
         let sorted = points.sorted { $0.sum() < $1.sum() }
-        var centers = (0..<k).map { sorted[min(sorted.count - 1, ($0 * 2 + 1) * sorted.count / (k * 2))] }
+        var centers: [SIMD3<Double>] = (0..<k).map { (n: Int) -> SIMD3<Double> in
+            let at = (n * 2 + 1) * sorted.count / (k * 2)
+            return sorted[min(sorted.count - 1, at)]
+        }
         var sizes = [Int](repeating: 0, count: k)
         for _ in 0..<10 {
             var sums = [SIMD3<Double>](repeating: .zero, count: k)
             sizes = [Int](repeating: 0, count: k)
             for p in points {
                 var best = 0, bestD = Double.infinity
-                for (j, c) in centers.enumerated() {
-                    let d = p - c, dd = (d * d).sum()
+                for j in 0..<k {
+                    let d: SIMD3<Double> = p - centers[j]
+                    let dd: Double = (d * d).sum()
                     if dd < bestD { bestD = dd; best = j }
                 }
                 sums[best] += p
