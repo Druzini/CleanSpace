@@ -135,11 +135,11 @@ struct SettingsView: View {
             .listStyle(.sidebar)
             .searchable(text: $query, placement: .sidebar, prompt: "Search")
             .navigationSplitViewColumnWidth(min: 200, ideal: 220, max: 260)
+            .toolbar(removing: .sidebarToggle)
         } detail: {
             detail(router.pane ?? .general)
                 .navigationTitle((router.pane ?? .general).title)
         }
-        .toolbar(removing: .sidebarToggle)
         .frame(minWidth: 760, idealWidth: 780, minHeight: 560, idealHeight: 620)
     }
 

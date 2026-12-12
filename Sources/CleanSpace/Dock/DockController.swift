@@ -64,9 +64,9 @@ final class DockController {
     func show() {
         if panel == nil { panel = makePanel() }
         isVisible = true
-        watchFullScreen()
-        updateMode()
         panel?.orderFrontRegardless()
+        updateMode()
+        watchFullScreen()
         if screenObserver == nil {
             screenObserver = NotificationCenter.default.addObserver(
                 forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
@@ -86,6 +86,8 @@ final class DockController {
         if open { setRevealed(true) }
     }
     private var pinnedOpen = false
+    /// When the Dock was first seen away from where it should be.
+    private var offSince: Date?
 
     private func updateMode() {
         guard isVisible else { return }
@@ -131,7 +133,11 @@ final class DockController {
         guard state.styles.active.dockShape != .autoHide, !isFullScreen, let panel,
               let screen = NSScreen.screens.first else { return }
         let target = round(screen.frame.minY + bottomInset(state.styles.active.dockShape))
-        guard !revealed || !panel.isVisible || abs(panel.frame.minY - target) > 1 else { return }
+        guard !revealed || !panel.isVisible || abs(panel.frame.minY - target) > 1 else { offSince = nil; return }
+        // It may just be sliding in: step in only when it stays away.
+        guard let since = offSince else { offSince = Date(); return }
+        guard Date().timeIntervalSince(since) > 0.7 else { return }
+        offSince = nil
         Log.app.notice("dock: was off screen (revealed \(self.revealed), visible \(panel.isVisible), y \(Int(panel.frame.minY))), showing it")
         stopTracking()
         revealed = true

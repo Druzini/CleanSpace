@@ -39,7 +39,7 @@ private struct BakedWallpaper: View {
             Image(decorative: image, scale: store.scale).resizable()
         } else {
             BuiltInWallpaperView(kind: kind)
-                .onAppear { store.bake(kind, size) }
+                .onChange(of: size, initial: true) { store.bake(kind, size) }
         }
     }
 }
@@ -80,7 +80,7 @@ final class BakedWallpapers: ObservableObject {
 
 /// A photo wallpaper decoded at screen size on a background thread. Until it's
 /// ready the photo's average color fills the screen, so nothing blocks a switch.
-private struct PhotoWallpaper: View {
+struct PhotoWallpaper: View {
     let path: String
     let size: CGSize
     /// Offscreen renders (snapshots) need the picture right away.
@@ -94,7 +94,9 @@ private struct PhotoWallpaper: View {
                 .frame(width: size.width, height: size.height).clipped()
         } else {
             (WallpaperCache.averageColor(path) ?? .black)
-                .onAppear { store.decode(path, maxPixel: maxPixel) }
+                // For every size, not only the first: the desktop window starts at zero and is
+                // then stretched to the screen, and displays change.
+                .onChange(of: maxPixel, initial: true) { store.decode(path, maxPixel: maxPixel) }
         }
     }
 }
@@ -110,6 +112,7 @@ final class DecodedPhotos: ObservableObject {
     private func key(_ path: String, _ maxPixel: Int) -> String { "\(path)@\((maxPixel + 255) / 256 * 256)" }
 
     func image(_ path: String, maxPixel: Int) -> CGImage? { images[key(path, maxPixel)] }
+    func isDecoded(_ path: String, maxPixel: Int) -> Bool { images[key(path, maxPixel)] != nil }
 
     func decode(_ path: String, maxPixel: Int) {
         guard maxPixel > 0 else { return }
