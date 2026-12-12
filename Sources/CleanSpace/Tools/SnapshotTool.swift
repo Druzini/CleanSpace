@@ -20,6 +20,8 @@ enum SnapshotTool {
         var sizes: [CGSize] = [CGSize(width: 1440, height: 900), CGSize(width: 1728, height: 1117), CGSize(width: 2560, height: 1440)]
         var fromUser = false
         var picker = false
+        /// Every step of the first-run setup, and three suggested desktops, from this Mac's real usage.
+        var setup = false
         /// Render the home screens in edit mode (handles, dots).
         var editing = false
         var wait: TimeInterval = 1.5
@@ -69,6 +71,7 @@ enum SnapshotTool {
                 if size == options.sizes[0] { sheet.append((style.name, rep)) }
                 print("✓ \(name)  \(report(state: state, size: size))")
             }
+            if options.setup && size == options.sizes[0] { renderSetup(state, size: size, out: options.out) }
             if options.picker && size == options.sizes[0] {
                 let strip = StyleList(choose: { _ in }, edit: {}, close: {}).injecting(state)
                 let host = NSHostingView(rootView: strip)
@@ -717,6 +720,42 @@ enum SnapshotTool {
     }
 
     /// A new AppState over a private, empty data folder (optionally seeded with the user's files).
+    private static func renderSetup(_ state: AppState, size: CGSize, out: URL) {
+        state.home.updateScreen(size)
+        let model = SetupModel()
+        var ready = false
+        Task { await model.load(state); ready = true }
+        while !ready { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        for line in model.profile?.lines ?? [] {
+            print("  \(line.isOn ? "on " : "off") \(line.interest.rawValue) \(String(format: "%.2f", line.weight))  \(line.apps.joined(separator: ", "))")
+        }
+        model.suggest(state)
+        for step in SetupWizardView.Step.allCases {
+            let view = SetupWizardView(model: model, step: step, finish: {}).injecting(state).background(Color(nsColor: .windowBackgroundColor))
+            if let rep = render(view, size: SetupWizardView.size, wait: 1.5) {
+                write(rep, to: out.appendingPathComponent("setup-\(step.rawValue)-\(step).png"))
+                print("✓ setup \(step)")
+            }
+        }
+        for i in 0..<4 {
+            if i > 0 { model.another(state) }
+            guard let d = model.draft else { continue }
+            let view = DeskPreview(style: d.style, widgets: d.widgets, dock: d.recipe.dock, screen: size, width: size.width).injecting(state)
+            if let rep = render(view, size: size, wait: 1.5) { write(rep, to: out.appendingPathComponent("setup-desk\(i).png")) }
+            if i == 0 {
+                // Saving, twice: new styles of their own, everything else untouched.
+                let before = state.styles.styles, layouts = before.map { state.home.storedLayout(for: $0.id) }
+                let ids = [state.install(d), state.install(state.draft(d.recipe))]
+                let kept = Array(state.styles.styles.prefix(before.count)) == before
+                    && before.map { state.home.storedLayout(for: $0.id) }.map { $0.map(\.kind) } == layouts.map { $0.map(\.kind) }
+                state.applyStyle(ids[0], animated: false)
+                let same = state.home.widgets.map(\.rect) == d.widgets.map(\.rect) && state.dock.pinned == d.recipe.dock
+                print("\(kept && same ? "✓" : "✗") installed \(ids.compactMap { state.styles.style($0)?.name }) others kept: \(kept), as previewed: \(same)")
+            }
+            print("✓ desk \(i): \(d.widgets.map(\.kind.rawValue).joined(separator: " "))")
+        }
+    }
+
     private static func freshState(fromUser: Bool) -> AppState {
         sandboxCount += 1
         let dir = FileManager.default.temporaryDirectory
@@ -727,6 +766,15 @@ enum SnapshotTool {
             for file in ["home.json", "styles.json", "workspaces.json"] {
                 try? FileManager.default.copyItem(at: AppEnvironment.userSupportDirectory.appendingPathComponent(file),
                                                   to: dir.appendingPathComponent(file))
+            }
+            // The wallpaper library: its lists copied, its pictures linked.
+            let from = AppEnvironment.userSupportDirectory.appendingPathComponent("wallpapers"), to = dir.appendingPathComponent("wallpapers")
+            try? FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
+            for file in ["library.json", "analysis.json"] {
+                try? FileManager.default.copyItem(at: from.appendingPathComponent(file), to: to.appendingPathComponent(file))
+            }
+            for folder in ["photos", "previews"] {
+                try? FileManager.default.createSymbolicLink(at: to.appendingPathComponent(folder), withDestinationURL: from.appendingPathComponent(folder))
             }
             // Dock apps per style live in the user's defaults; copy just those keys.
             for key in ["dock.pinnedByStyle", "dock.pinned"] {
@@ -834,6 +882,7 @@ enum SnapshotTool {
             case "--wait": guard let v = value(), let t = Double(v) else { return nil }; o.wait = t
             case "--from-user": o.fromUser = true
             case "--picker": o.picker = true
+            case "--setup": o.setup = true
             case "--editing": o.editing = true
             case "--colors": o.colorSheet = true
             case "--layout": o.layoutSheet = true

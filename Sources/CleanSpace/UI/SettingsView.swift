@@ -4,7 +4,7 @@ import SwiftUI
 /// sidebar with the account on top and colored icons, and a detail pane that
 /// opens with the section's icon, name and a line about it.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case account, general, styles, dock, workspaces, cleanup, license, diagnostics
+    case account, general, styles, dock, permissions, workspaces, cleanup, license, diagnostics
     var id: String { rawValue }
 
     var title: String {
@@ -13,6 +13,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: "General"
         case .styles: "Styles & Wallpaper"
         case .dock: "Dock & Desktop"
+        case .permissions: "Permissions"
         case .workspaces: "Workspaces"
         case .cleanup: "Cleanup"
         case .license: "License"
@@ -26,6 +27,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: "gearshape.fill"
         case .styles: "paintpalette.fill"
         case .dock: "dock.rectangle"
+        case .permissions: "hand.raised.fill"
         case .workspaces: "square.stack.3d.up.fill"
         case .cleanup: "wand.and.stars"
         case .license: "key.fill"
@@ -40,6 +42,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: Color(white: 0.55)
         case .styles: Color(red: 0.69, green: 0.32, blue: 0.87)
         case .dock: Color(white: 0.2)
+        case .permissions: Color(red: 0.2, green: 0.47, blue: 0.96)
         case .workspaces: Color(red: 0.2, green: 0.47, blue: 0.96)
         case .cleanup: Color(red: 0.98, green: 0.58, blue: 0.0)
         case .license: Color(red: 0.2, green: 0.73, blue: 0.35)
@@ -53,6 +56,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: "The home screen, its widgets and the first-run setup."
         case .styles: "Each style is a whole desktop: its wallpaper, colors and where the widgets sit."
         case .dock: "Replace the macOS Dock and keep the desktop clean."
+        case .permissions: "What macOS lets CleanSpace see, and why."
         case .workspaces: "Groups of apps, tabs and window layouts you open together."
         case .cleanup: "Tidy the Desktop and Downloads into place."
         case .license: "Your CleanSpace license."
@@ -67,6 +71,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: "home screen widgets setup"
         case .styles: "style wallpaper theme color font look"
         case .dock: "dock desktop icons takeover finder"
+        case .permissions: "permissions privacy calendar reminders location accessibility allow access"
         case .workspaces: "workspace apps tabs browser windows layout"
         case .cleanup: "clean downloads desktop files"
         case .license: "license key activate"
@@ -123,7 +128,7 @@ struct SettingsView: View {
                     accountRow.tag(SettingsPane.account)
                 }
                 Section {
-                    ForEach(panes.filter { [.general, .styles, .dock].contains($0) }) { row($0) }
+                    ForEach(panes.filter { [.general, .styles, .dock, .permissions].contains($0) }) { row($0) }
                 }
                 Section {
                     ForEach(panes.filter { [.workspaces, .cleanup].contains($0) }) { row($0) }
@@ -178,6 +183,7 @@ struct SettingsView: View {
         case .general: GeneralSettings()
         case .styles: StylesSettings()
         case .dock: DockSettings()
+        case .permissions: PermissionsSettings()
         case .workspaces: WorkspacesSettings()
         case .cleanup: CleanupSettings()
         case .license: LicenseSettings()
@@ -220,6 +226,22 @@ private struct GeneralSettings: View {
             }
             Section {
                 Button("Run Setup Again…") { state.runSetup() }
+            } footer: {
+                Text("Suggests a desktop from how you use your Mac. It becomes a new style; yours stay as they are.")
+            }
+            Section("Go Back to macOS") {
+                LabeledContent {
+                    Button("Restore") { state.restoreMac() }
+                } label: {
+                    Text("Restore macOS")
+                    Text("The macOS Dock, desktop and wallpaper return. CleanSpace waits in the menu bar.")
+                }
+                LabeledContent {
+                    Button("Uninstall…") { Uninstaller.confirmAndRun(state) }
+                } label: {
+                    Text("Uninstall CleanSpace")
+                    Text("Restores macOS and moves CleanSpace and its data to the Trash.")
+                }
             }
         }
         .formStyle(.grouped)

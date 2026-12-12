@@ -41,6 +41,15 @@ struct MenuBarContent: View {
                 get: { takeover.isEnabled },
                 set: { $0 ? takeover.enable() : takeover.disable() }))
                 .help("Off puts the macOS Dock and Finder icons back")
+            if takeover.isEnabled || settings.desktopLayerEnabled {
+                Button { state.restoreMac() } label: { Label("Restore macOS", systemImage: "arrow.uturn.backward") }
+                    .help("The macOS Dock, desktop and wallpaper return. CleanSpace stays here in the menu bar.")
+            } else {
+                Button {
+                    settings.desktopLayerEnabled = true
+                    takeover.enable()
+                } label: { Label("Bring CleanSpace Back", systemImage: "sparkles") }
+            }
 
             Divider()
 

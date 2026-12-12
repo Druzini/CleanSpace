@@ -575,6 +575,20 @@ final class HomeStore: ObservableObject {
         }
     }
 
+    /// Where a plan's widgets go on a style's photo, without changing anything.
+    func arrangement(of plan: [PlannedWidget], for style: Style) -> [WidgetInstance] {
+        let busy = busyMap(for: style)
+        guard let map = photoMap(for: style) else { return SmartLayout.arrange(plan, busy: busy) }
+        return Composer.compose(plan, map: map, busy: busy)?.widgets ?? Composer.fallback(plan, map: map, busy: busy)
+    }
+
+    /// A new style's widgets, made by the composer (so a new photo may move them).
+    func install(_ widgets: [WidgetInstance], for styleID: String) {
+        layouts[styleID] = widgets
+        autoComposed.insert(styleID)
+        scheduleSave()
+    }
+
     private func photoMap(for style: Style) -> WallpaperMap? {
         mapProvider.map { $0(style) } ?? wallpaperMap(for: style)
     }

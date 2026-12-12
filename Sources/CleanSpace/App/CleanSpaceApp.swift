@@ -131,7 +131,9 @@ final class AppState: ObservableObject {
     func applySystemSide() {
         guard systemSideEnabled else { return }
         let style = styles.active
-        focusGuard.update(blocked: style.blockedApps, mode: style.blockMode)
+        // Nothing is blocked while macOS has its own desktop back.
+        let inCharge = takeover.isEnabled || settings.desktopLayerEnabled
+        focusGuard.update(blocked: inCharge ? style.blockedApps : [], mode: style.blockMode)
         takeover.setMenuBarHidden(style.hideMenuBar)
         takeover.showWallpaper(style.customWallpaperPath)
     }
@@ -165,7 +167,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let desktop = DesktopLayerController(state: state)
         self.desktop = desktop
-        if state.settings.desktopLayerEnabled { desktop.show() }
+        // First run: the setup comes first; widgets behind it would ask for permissions out of nowhere.
+        if state.settings.desktopLayerEnabled, state.settings.setupCompleted { desktop.show() }
         state.settings.onDesktopLayerToggle = { [weak desktop] enabled in
             enabled ? desktop?.show() : desktop?.hide()
         }
@@ -214,6 +217,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let r = await PhotoLibrary.shared.importFolder(folder)
                 NSLog("CleanSpace: imported wallpapers: \(r.added) added, \(r.duplicates) duplicates, \(r.failed) failed")
             }
+        }
+        // `--open-setup` opens the setup at launch (for development and screenshots).
+        if CommandLine.arguments.contains("--open-setup"), state.settings.setupCompleted {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.state.runSetup() }
         }
         // `--open-apps` opens All Apps at launch (for development and screenshots).
         if CommandLine.arguments.contains("--open-apps") {

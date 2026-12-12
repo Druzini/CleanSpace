@@ -172,6 +172,12 @@ final class DockModel: ObservableObject {
         pinned = pinnedByStyle[styleID] ?? Self.initialApps(for: styleID, base: basePinned)
     }
 
+    /// A new style's Dock.
+    func install(_ apps: [String], for styleID: String) {
+        pinnedByStyle[styleID] = apps
+        save()
+    }
+
     static func initialApps(for styleID: String, base: [String]) -> [String] {
         DockDefaults.apps(for: styleID, base: base, browser: DockDefaults.defaultBrowser(),
                           extras: DockDefaults.installedExtras(for: styleID), info: DockDefaults.info)

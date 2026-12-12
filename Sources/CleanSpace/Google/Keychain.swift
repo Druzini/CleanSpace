@@ -36,6 +36,12 @@ enum Keychain {
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
+    /// Uninstalling: every value CleanSpace ever stored.
+    static func deleteAll() {
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+                       kSecMatchLimit as String: kSecMatchLimitAll] as CFDictionary)
+    }
+
     static func delete(_ account: String) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
