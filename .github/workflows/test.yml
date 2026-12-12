@@ -10,6 +10,13 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - run: scripts/test.sh
+      - uses: actions/checkout@v5
+      - run: swift build --build-tests
+      - name: Test
+        run: |
+          # If the tests hang, say where instead of waiting for the job's time limit.
+          ( sleep 240; pgrep -f swiftpm-testing | while read -r p; do sample "$p" 3 -mayDie 2>/dev/null; done | head -600; pkill -f swiftpm-testing ) &
+          WATCH=$!
+          scripts/test.sh
+          kill "$WATCH" 2>/dev/null || true
       - run: ARCHS="$(uname -m)" scripts/build-app.sh
