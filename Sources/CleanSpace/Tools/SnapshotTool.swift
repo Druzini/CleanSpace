@@ -288,6 +288,16 @@ enum SnapshotTool {
                         print("✓ settings-\(pane.rawValue)")
                     }
                 }
+                // Automatic switching, with rules filled in.
+                SettingsRouter.shared.pane = .styles
+                state.autoSwitch.rules = AutoSwitchRules(isOn: true, times: [.init(minute: 540, styleID: "work"), .init(minute: 1080, styleID: "media")],
+                                                         displayStyleID: "work")
+                if let rep = render(SettingsView().injecting(state).background(Color(nsColor: .windowBackgroundColor)),
+                                    size: CGSize(width: 780, height: 1280), wait: 0.8) {
+                    write(rep, to: options.out.appendingPathComponent("settings-auto-switch.png"))
+                    print("✓ settings-auto-switch")
+                }
+                state.autoSwitch.rules = AutoSwitchRules()
                 SettingsRouter.shared.pane = .general
                 // Google's widgets drawn like the official ones, on a light and a dark desktop.
                 for brand in AppBrand.allCases { _ = AppLogoStore.shared.image(brand) }

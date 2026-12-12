@@ -31,6 +31,7 @@ extension View {
             .environmentObject(state.home)
             .environmentObject(state.catalog)
             .environmentObject(state.styles)
+            .environmentObject(state.autoSwitch)
     }
 }
 
@@ -50,6 +51,7 @@ final class AppState: ObservableObject {
     let catalog = AppCatalog()
     let styles = StyleStore()
     let focusGuard = FocusGuard()
+    private(set) lazy var autoSwitch = AutoSwitchController(state: self)
 
     init() {
         home.styleLookup = { [styles] id in styles.style(id) }
@@ -73,7 +75,9 @@ final class AppState: ObservableObject {
 
     /// Switches the whole environment. Everything visual is drawn by CleanSpace,
     /// so this is one animated SwiftUI update plus a couple of cheap system calls.
-    func applyStyle(_ id: String, animated: Bool = true) {
+    /// `byHand` is false for switches made by rules and links.
+    func applyStyle(_ id: String, animated: Bool = true, byHand: Bool = true) {
+        if byHand { autoSwitch.pickedByHand() }
         pendingSwitch += 1
         // Animated: the home screen moves first, the way the picker's preview does,
         // and the heavier part (Dock, menu bar, live widgets) lands once it has
@@ -148,6 +152,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var wallpaperEdits: AnyCancellable?
     private var analysisObserver: NSObjectProtocol?
     private var libraryEdits: AnyCancellable?
+    private var launched = false
+    private var waitingLinks: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Log.app.notice("launch: accessibility \(AXIsProcessTrusted() ? "trusted" : "missing", privacy: .public)")
@@ -235,15 +241,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Analyses already on disk: compose what was waiting since before this build.
         state.home.analysisArrived()
 
-        state.applyStyle(state.styles.activeID, animated: false)
+        state.applyStyle(state.styles.activeID, animated: false, byHand: false)
 
         if state.settings.setupCompleted {
             if state.takeover.isEnabled { state.takeover.apply() }
             state.applySystemSide()
             syncDock()
+            state.autoSwitch.start()
         } else {
             showSetup()
         }
+        launched = true
+        waitingLinks.forEach(state.autoSwitch.open)
+        waitingLinks = []
+    }
+
+    /// `cleanspace://style/…`, opened by Shortcuts when a Focus turns on or off.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard state.settings.setupCompleted else { return }
+        // A link that launched the app arrives before the desktop is up.
+        if launched { urls.forEach(state.autoSwitch.open) } else { waitingLinks += urls }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -279,6 +296,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setup.show(state: state) { [weak self] in
             self?.state.settings.desktopLayerEnabled = true
             self?.syncDock()
+            self?.state.autoSwitch.start()
         }
     }
 }

@@ -45,6 +45,7 @@ struct StylesSettings: View {
                         Button("Duplicate Current Style") { selection = styles.activeID; duplicateSelected() }
                     }
                 }
+                AutoSwitchSettings()
             }
             .formStyle(.grouped)
             .navigationDestination(for: String.self) { id in
@@ -82,6 +83,92 @@ struct StylesSettings: View {
         styles.delete(id)
         if wasActive { state.applyStyle(styles.activeID) }
         selection = styles.activeID
+    }
+}
+
+/// Styles that change by themselves: by time, by display, and with a macOS Focus.
+private struct AutoSwitchSettings: View {
+    @EnvironmentObject private var styles: StyleStore
+    @EnvironmentObject private var auto: AutoSwitchController
+    @State private var copied: String?
+
+    var body: some View {
+        Section {
+            Toggle("Switch styles automatically", isOn: $auto.rules.isOn)
+            if auto.rules.isOn {
+                ForEach($auto.rules.times) { $rule in
+                    HStack {
+                        DatePicker("From", selection: date($rule.minute), displayedComponents: .hourAndMinute)
+                            .fixedSize()
+                        Spacer()
+                        stylePicker("Style", selection: $rule.styleID).labelsHidden().fixedSize()
+                        Button { auto.rules.times.removeAll { $0.id == rule.id } } label: { Image(systemName: "minus.circle") }
+                            .buttonStyle(.borderless)
+                            .help("Remove this time")
+                    }
+                }
+                Button("Add Time…") { addTime() }
+                Picker("With an external display", selection: $auto.rules.displayStyleID) {
+                    Text("No change").tag(String?.none)
+                    Divider()
+                    ForEach(styles.styles) { Text($0.name).tag(String?.some($0.id)) }
+                }
+            }
+        } header: {
+            Text("Automatic Switching")
+        } footer: {
+            Text("A style you pick yourself stays until the next time or display change.")
+        }
+        Section {
+            ForEach(styles.styles) { style in
+                copyRow("When a Focus turns on: \(style.name)", link: StyleLink.url(for: style.id))
+            }
+            copyRow("When it turns off: go back", link: StyleLink.autoURL)
+            Button("Open Shortcuts") {
+                NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Shortcuts.app"))
+            }
+        } header: {
+            Text("With a macOS Focus")
+        } footer: {
+            Text("On macOS 26 or later: in Shortcuts ▸ Automation, add a Focus automation that runs Open URLs with one of these links. Add a second one, for when the Focus turns off, with the last link.")
+        }
+    }
+
+    private func copyRow(_ title: String, link: String) -> some View {
+        LabeledContent(title) {
+            Button(copied == link ? "Copied" : "Copy Link") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(link, forType: .string)
+                copied = link
+            }
+            .help(link)
+        }
+    }
+
+    private func stylePicker(_ title: String, selection: Binding<String>) -> some View {
+        Picker(title, selection: selection) {
+            ForEach(styles.styles) { Text($0.name).tag($0.id) }
+        }
+    }
+
+    /// Suggests what's missing: work in the morning, then something calmer in the evening.
+    private func addTime() {
+        let used = Set(auto.rules.times.map(\.minute))
+        let minute = [9 * 60, 18 * 60, 22 * 60].first { !used.contains($0) }
+            ?? (0..<24).map { $0 * 60 }.first { !used.contains($0) } ?? 12 * 60
+        let wanted = minute == 9 * 60 ? "work" : minute == 18 * 60 ? "media" : "minimal"
+        let id = styles.style(wanted)?.id ?? styles.activeID
+        auto.rules.times.append(.init(minute: minute, styleID: id))
+    }
+
+    private func date(_ minute: Binding<Int>) -> Binding<Date> {
+        let calendar = Calendar.current
+        return Binding {
+            calendar.date(bySettingHour: minute.wrappedValue / 60, minute: minute.wrappedValue % 60, second: 0, of: .now) ?? .now
+        } set: {
+            let parts = calendar.dateComponents([.hour, .minute], from: $0)
+            minute.wrappedValue = (parts.hour ?? 0) * 60 + (parts.minute ?? 0)
+        }
     }
 }
 
