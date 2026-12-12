@@ -105,6 +105,23 @@ final class SystemTakeover: ObservableObject {
         SystemPrefs.setMenuBarHidden(hidden)
     }
 
+    /// The Mac's own wallpaper follows the style's photo, for the menu bar drawn over it.
+    /// Only while takeover is on, and only once the original is safely backed up.
+    func showWallpaper(_ path: String?) {
+        guard isEnabled, let path, FileManager.default.fileExists(atPath: path) else { return }
+        backupIfNeeded()
+        guard let data = defaults.data(forKey: Keys.backup),
+              var backup = try? JSONDecoder().decode(Backup.self, from: data) else { return }
+        if backup.wallpaperStore == nil {
+            guard let original = MacWallpaper.snapshot() else { return }
+            backup.wallpaperStore = original
+            guard let data = try? JSONEncoder().encode(backup) else { return }
+            defaults.set(data, forKey: Keys.backup)
+            defaults.synchronize()
+        }
+        MacWallpaper.show(path)
+    }
+
     /// Puts the user's original macOS settings back. Doesn't change `isEnabled`,
     /// so the takeover comes back on the next launch.
     func revertSystem() {
@@ -125,6 +142,7 @@ final class SystemTakeover: ObservableObject {
         SystemPrefs.restore(Domain.windowManager, "StageManagerHideWidgets", bool: backup.stageHideWidgets)
         SystemPrefs.restore(Domain.windowManager, "EnableStandardClickToShowDesktop", bool: backup.clickToShowDesktop)
         SystemPrefs.setMenuBarHidden(backup.menuBarHidden)
+        if MacWallpaper.putBack(backup.wallpaperStore) { SystemPrefs.restart("WallpaperAgent", force: true) }
         SystemPrefs.restart("Dock")
         SystemPrefs.restart("Finder")
         SystemPrefs.restart("WindowManager")
@@ -166,6 +184,8 @@ final class SystemTakeover: ObservableObject {
         var stageHideWidgets: Bool?
         var clickToShowDesktop: Bool?
         var menuBarHidden: Bool?
+        /// macOS's wallpaper settings file, saved before the first change.
+        var wallpaperStore: Data? = nil
         var hasPlacement: Bool?
         var dockOrientation: String?
         var dockTilesize: Double?
@@ -245,8 +265,9 @@ enum SystemPrefs {
             deliverImmediately: true)
     }
 
-    static func restart(_ process: String) {
-        run("/usr/bin/killall", [process])
+    /// `force`: without letting it save its state over the file just written.
+    static func restart(_ process: String, force: Bool = false) {
+        run("/usr/bin/killall", (force ? ["-9"] : []) + [process])
     }
 
     private static func run(_ path: String, _ args: [String]) {

@@ -40,3 +40,40 @@ struct PhotoWallpaperTests {
         window.close()
     }
 }
+
+@MainActor
+struct StyleListPlacementTests {
+    let screen = CGRect(x: 0, y: 0, width: 1792, height: 1120)
+
+    /// It used to be measured as 0×0, so it opened at the Dock's top and spilled down over it.
+    @Test func theListIsMeasuredBeforeItOpens() {
+        let (_, size) = StylePickerController.measured(Text("Focus").frame(width: 250, height: 260))
+        #expect(size == CGSize(width: 250, height: 260))
+    }
+
+    @Test func theWholeListSitsAboveTheDock() {
+        let size = CGSize(width: 250, height: 267)
+        for mouse in [CGPoint(x: 900, y: 40), CGPoint(x: 5, y: 40), CGPoint(x: 1790, y: 40), CGPoint(x: 300, y: 700)] {
+            let f = StylePickerController.frame(size: size, anchor: 77, mouse: mouse, screen: screen)
+            #expect(f.size == size && f.minY >= 77)
+            #expect(screen.contains(f))
+        }
+        #expect(StylePickerController.frame(size: size, anchor: 77, mouse: CGPoint(x: 900, y: 40), screen: screen).midX == 900)
+    }
+}
+
+struct MacWallpaperTests {
+    @Test func theMacsOwnWallpaperComesBackExactly() throws {
+        let store = FileManager.default.temporaryDirectory.appendingPathComponent("Index-\(UUID().uuidString).plist")
+        defer { try? FileManager.default.removeItem(at: store) }
+        let original = Data("an aerial video".utf8)
+        try original.write(to: store)
+        let saved = MacWallpaper.snapshot(of: store)
+        try Data("our photo".utf8).write(to: store)
+        #expect(MacWallpaper.putBack(saved, to: store))
+        #expect(try Data(contentsOf: store) == original)
+        // Nothing saved: nothing is touched.
+        #expect(!MacWallpaper.putBack(nil, to: store))
+        #expect(try Data(contentsOf: store) == original)
+    }
+}

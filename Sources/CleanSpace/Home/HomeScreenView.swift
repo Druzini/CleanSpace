@@ -701,8 +701,7 @@ private struct WidgetConfigView: View {
                     Toggle("Greeting", isOn: home.boolBinding(widget.id, "greeting", default: true))
                 case .weather:
                     TextField("City", text: home.binding(widget.id, "city"), prompt: Text("Automatic"))
-                    Text("Leave empty to follow where you are: your time zone's city, or your precise location once you allow it.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    WeatherLocationNote()
                     Picker("Units", selection: home.binding(widget.id, "units", default: "")) {
                         Text("Automatic").tag("")
                         Text("Celsius").tag("c")

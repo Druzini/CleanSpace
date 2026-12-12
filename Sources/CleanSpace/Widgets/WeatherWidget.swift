@@ -3,10 +3,9 @@ import CoreLocation
 
 // Weather from Open-Meteo (free, no API key).
 //
-// Where: a city the user typed, or "automatic". Automatic starts with the city
-// of the Mac's time zone (no permission, works the moment the widget appears)
-// and switches to the precise location once the user allows Location Services
-// from the widget.
+// Where: a city the user typed, or "automatic", which is where the Mac is. The
+// first automatic widget asks for Location Services; until that's allowed (or if
+// it's declined) the city of the Mac's time zone stands in.
 
 /// Where the weather is for. An empty city means automatic.
 enum WeatherSource: Hashable {
@@ -149,11 +148,21 @@ final class LocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
         status = manager.authorizationStatus
         super.init()
         manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
     }
 
     var isAuthorized: Bool { status == .authorizedAlways || status == .authorized }
     var canAsk: Bool { status == .notDetermined }
+
+    /// Asks the first time a widget needs the location; macOS shows its prompt once.
+    /// Only in the real app, never in tools, tests or snapshots.
+    func askIfNeeded() {
+        guard canAsk, !asked, Bundle.main.bundleURL.pathExtension == "app",
+              AppEnvironment.supportDirectory == AppEnvironment.userSupportDirectory else { return }
+        asked = true
+        manager.requestWhenInUseAuthorization()
+    }
+    private var asked = false
 
     /// Shows macOS's location prompt (or Settings, when it was declined before).
     func requestAccess() {
@@ -186,7 +195,10 @@ final class LocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
 
     nonisolated func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
         let status = manager.authorizationStatus
-        MainActor.assumeIsolated { self.status = status }
+        MainActor.assumeIsolated {
+            if self.status != status { Log.app.notice("location access: \(status.rawValue)") }
+            self.status = status
+        }
     }
 
     nonisolated func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
@@ -219,7 +231,7 @@ final class WeatherLoader: ObservableObject {
 
     /// Shared across widgets and styles, so switching styles shows weather instantly.
     private static var cache: [String: WeatherReport] = [:]
-    private static let freshFor: TimeInterval = 20 * 60
+    nonisolated private static let freshFor: TimeInterval = 20 * 60
 
     /// Snapshots and previews: a fixed report, no network.
     static func seed(_ report: WeatherReport, source: WeatherSource) {
@@ -230,11 +242,17 @@ final class WeatherLoader: ObservableObject {
         "\(source.key)|\(fahrenheit)"
     }
 
+    /// A stand-in for the time zone's city isn't good enough once the real location is allowed.
+    nonisolated static func isFresh(_ report: WeatherReport, for source: WeatherSource, locationAllowed: Bool, now: Date = Date()) -> Bool {
+        if source == .automatic, locationAllowed, !report.isCurrentLocation { return false }
+        return now.timeIntervalSince(report.fetched) < freshFor
+    }
+
     func load(_ source: WeatherSource, fahrenheit: Bool) async {
         let key = Self.cacheKey(source, fahrenheit)
         if let hit = Self.cache[key] {
             phase = .loaded(hit)
-            if Date().timeIntervalSince(hit.fetched) < Self.freshFor { isStale = false; return }
+            if Self.isFresh(hit, for: source, locationAllowed: LocationProvider.shared.isAuthorized) { isStale = false; return }
         } else {
             phase = .loading
         }
@@ -265,9 +283,11 @@ final class WeatherLoader: ObservableObject {
         case .automatic:
             let location = LocationProvider.shared
             if location.isAuthorized, let here = await location.current() {
-                let name = (try? await CLGeocoder().reverseGeocodeLocation(here).first?.locality) ?? nil
-                return Place(name: name ?? "My Location", latitude: here.coordinate.latitude,
-                             longitude: here.coordinate.longitude, isCurrent: true)
+                let found = try? await CLGeocoder().reverseGeocodeLocation(here).first
+                // About a kilometre: as fine as a forecast gets, and no more than the service needs.
+                func rounded(_ v: Double) -> Double { (v * 100).rounded() / 100 }
+                return Place(name: found?.locality ?? found?.name ?? "My Location", latitude: rounded(here.coordinate.latitude),
+                             longitude: rounded(here.coordinate.longitude), isCurrent: true)
             }
             guard let city = WeatherLocator.city(fromTimeZone: TimeZone.current.identifier) else { throw Failure.noLocation }
             return try await geocode(city)
@@ -413,13 +433,29 @@ struct WeatherWidget: View {
         }
         // Reload on a new place, units or a location grant; then every 30 minutes.
         .task(id: "\(source.key)|\(fahrenheit)|\(location.isAuthorized)") {
+            if source == .automatic { location.askIfNeeded() }
             while !Task.isCancelled {
                 await loader.load(source, fahrenheit: fahrenheit)
-                try? await Task.sleep(for: .seconds(30 * 60))
+                // Allowed but not found yet (Wi-Fi still waking up): try again soon.
+                var missing = false
+                if case .loaded(let r) = loader.phase { missing = source == .automatic && location.isAuthorized && !r.isCurrentLocation }
+                try? await Task.sleep(for: .seconds(missing ? 60 : 30 * 60))
             }
         }
     }
 
+}
+
+/// Edit Widget: what "automatic" follows right now, and the way to fix it.
+struct WeatherLocationNote: View {
+    @ObservedObject private var location = LocationProvider.shared
+
+    var body: some View {
+        Text(location.isAuthorized ? "Leave empty to follow your location."
+             : "Leave empty to follow your location. Location access is off, so your time zone's city is shown.")
+            .font(.caption).foregroundStyle(.secondary)
+        if !location.isAuthorized { Button("Use My Location…") { location.requestAccess() } }
+    }
 }
 
 /// What the widget shows when there's no weather to show.

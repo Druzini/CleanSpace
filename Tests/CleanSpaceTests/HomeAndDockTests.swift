@@ -93,6 +93,19 @@ struct MiscTests {
 }
 
 struct WeatherTests {
+    @Test func aTimeZonesWeatherIsReplacedAsSoonAsTheLocationIsKnown() {
+        let now = Date()
+        var report = WeatherReport.sample(now: now)
+        report.isCurrentLocation = false
+        func fresh(_ s: WeatherSource, _ allowed: Bool) -> Bool { WeatherLoader.isFresh(report, for: s, locationAllowed: allowed, now: now) }
+        #expect(fresh(.automatic, false))
+        #expect(!fresh(.automatic, true))           // just allowed: fetch again for the real place
+        #expect(fresh(.city("Haifa"), true))
+        report.isCurrentLocation = true
+        #expect(fresh(.automatic, true))
+        #expect(!WeatherLoader.isFresh(report, for: .automatic, locationAllowed: true, now: now.addingTimeInterval(1500)))
+    }
+
     /// A trimmed Open-Meteo response (UTC+2), as the widget requests it.
     let json = """
     {"utc_offset_seconds":7200,

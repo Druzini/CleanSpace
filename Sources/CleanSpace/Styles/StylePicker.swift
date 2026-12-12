@@ -21,7 +21,7 @@ final class StylePickerController {
     func show() {
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        let host = NSHostingView(rootView: StyleList(
+        let (host, size) = Self.measured(StyleList(
             choose: { [weak self] id in
                 self?.hide()
                 self?.state.applyStyle(id)
@@ -32,21 +32,10 @@ final class StylePickerController {
             },
             close: { [weak self] in self?.hide() }
         ).injecting(state))
-        host.sizingOptions = []
         panel.contentView = host
-        host.layoutSubtreeIfNeeded()
-        let size = host.fittingSize
         if let screen = NSScreen.screens.first {
-            // Above the Dock, but always whole on screen: the Dock's top can be
-            // stale (mid-animation, hidden, not measured yet).
             let anchor = anchorY()
-            let y = min(max(anchor + 10, screen.frame.minY + 12), screen.frame.maxY - size.height - 12)
-            // Over the button that was clicked; in the middle when opened another way.
-            let mouse = NSEvent.mouseLocation
-            let center = screen.frame.contains(mouse) && mouse.y <= anchor ? mouse.x : screen.frame.midX
-            let x = min(max(center - size.width / 2, screen.frame.minX + 12), screen.frame.maxX - size.width - 12)
-            let frame = NSRect(x: x, y: y,
-                               width: size.width, height: size.height).integral
+            let frame = Self.frame(size: size, anchor: anchor, mouse: NSEvent.mouseLocation, screen: screen.frame)
             Log.style.notice("picker: anchor \(Int(anchor)) size \(Int(size.width))x\(Int(size.height)) at y \(Int(frame.minY)) on \(Int(screen.frame.height))")
             panel.setFrame(frame, display: false)
         }
@@ -54,6 +43,24 @@ final class StylePickerController {
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
         NSAnimationContext.runAnimationGroup { $0.duration = 0.14; panel.animator().alphaValue = 1 }
+    }
+
+    /// The view in a host, and the size it wants. Measured before the host stops sizing
+    /// itself: after that it answers 0×0.
+    static func measured<V: View>(_ view: V) -> (NSView, CGSize) {
+        let host = NSHostingView(rootView: view)
+        let size = host.fittingSize
+        host.sizingOptions = []
+        return (host, size)
+    }
+
+    /// Right above the Dock and always whole on screen (the Dock's top can be stale), over
+    /// the button that was clicked; in the middle when opened another way.
+    static func frame(size: CGSize, anchor: CGFloat, mouse: CGPoint, screen: CGRect) -> CGRect {
+        let y = min(max(anchor + 10, screen.minY + 12), screen.maxY - size.height - 12)
+        let center = screen.contains(mouse) && mouse.y <= anchor ? mouse.x : screen.midX
+        let x = min(max(center - size.width / 2, screen.minX + 12), screen.maxX - size.width - 12)
+        return CGRect(x: x.rounded(), y: y.rounded(), width: size.width.rounded(.up), height: size.height.rounded(.up))
     }
 
     func hide() {

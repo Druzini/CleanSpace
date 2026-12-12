@@ -120,29 +120,29 @@ private struct AutoSwitchSettings: View {
             Text("A style you pick yourself stays until the next time or display change.")
         }
         Section {
-            ForEach(styles.styles) { style in
-                copyRow("When a Focus turns on: \(style.name)", link: StyleLink.url(for: style.id))
+            LabeledContent("When a Focus turns on") {
+                Menu(copied.map { $0 == StyleLink.autoURL ? "Copy Link" : "Copied" } ?? "Copy Link") {
+                    ForEach(styles.styles) { style in Button(style.name) { copy(StyleLink.url(for: style.id)) } }
+                }
+                .fixedSize()
             }
-            copyRow("When it turns off: go back", link: StyleLink.autoURL)
+            LabeledContent("When it turns off, go back") {
+                Button(copied == StyleLink.autoURL ? "Copied" : "Copy Link") { copy(StyleLink.autoURL) }
+            }
             Button("Open Shortcuts") {
                 NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Shortcuts.app"))
             }
         } header: {
             Text("With a macOS Focus")
         } footer: {
-            Text("On macOS 26 or later: in Shortcuts ▸ Automation, add a Focus automation that runs Open URLs with one of these links. Add a second one, for when the Focus turns off, with the last link.")
+            Text("On macOS 26 or later: in Shortcuts ▸ Automation, add a Focus automation that runs Open URLs with the first link. Add a second one, for when the Focus turns off, with the other link.")
         }
     }
 
-    private func copyRow(_ title: String, link: String) -> some View {
-        LabeledContent(title) {
-            Button(copied == link ? "Copied" : "Copy Link") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(link, forType: .string)
-                copied = link
-            }
-            .help(link)
-        }
+    private func copy(_ link: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link, forType: .string)
+        copied = link
     }
 
     private func stylePicker(_ title: String, selection: Binding<String>) -> some View {

@@ -133,6 +133,7 @@ final class AppState: ObservableObject {
         let style = styles.active
         focusGuard.update(blocked: style.blockedApps, mode: style.blockMode)
         takeover.setMenuBarHidden(style.hideMenuBar)
+        takeover.showWallpaper(style.customWallpaperPath)
     }
 }
 
@@ -153,6 +154,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var analysisObserver: NSObjectProtocol?
     private var libraryEdits: AnyCancellable?
     private var launched = false
+    private var spaceObservers: [NSObjectProtocol] = []
     private var waitingLinks: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -252,6 +254,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             showSetup()
         }
         launched = true
+        // The Mac keeps a wallpaper per Space and per display: each gets the photo when it's first seen.
+        let follow: (Notification) -> Void = { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let state = self?.state, state.settings.setupCompleted else { return }
+                state.takeover.showWallpaper(state.styles.active.customWallpaperPath)
+            }
+        }
+        spaceObservers = [
+            NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification,
+                                                              object: nil, queue: .main, using: follow),
+            NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
+                                                   object: nil, queue: .main, using: follow),
+        ]
         waitingLinks.forEach(state.autoSwitch.open)
         waitingLinks = []
     }
