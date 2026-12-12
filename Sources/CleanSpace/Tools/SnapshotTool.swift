@@ -77,6 +77,18 @@ enum SnapshotTool {
                     write(rep, to: options.out.appendingPathComponent("picker.png"))
                     print("✓ picker")
                 }
+                // All apps: the overview, a long folder and a search.
+                state.catalog.load(AppCatalog.scan())
+                for (name, folder, query) in [("apps", nil, ""), ("apps-folder", "Utilities", ""), ("apps-search", nil, "no")] as [(String, String?, String)] {
+                    let model = AppDrawerModel()
+                    model.folder = folder
+                    model.query = query
+                    let view = AppDrawerView(model: model, close: {}).injecting(state)
+                    if let rep = render(view, size: NSHostingView(rootView: view).fittingSize, wait: 0.6) {
+                        write(rep, to: options.out.appendingPathComponent("\(name).png"))
+                        print("✓ \(name)")
+                    }
+                }
                 // Command bar: empty (suggestions) and with a query, over the active wallpaper.
                 for (name, query) in [("command", ""), ("command-search", "sp"), ("command-files", "roadmap")] {
                     let model = CommandBarModel()
@@ -387,8 +399,8 @@ enum SnapshotTool {
                                     ReminderRow(id: "3", title: "Pay the electricity bill", due: now.addingTimeInterval(day), hasTime: false, color: .blue),
                                     ReminderRow(id: "4", title: "Water the plants", due: nil, color: .blue),
                                     ReminderRow(id: "5", title: "Book a table for Friday", due: nil, color: .purple)]
-                                card(.weather, .small, AnyView(WeatherNative(report: wx, size: .small, now: now)))
-                                card(.weather, .medium, AnyView(WeatherNative(report: wx, size: .medium, now: now)))
+                                card(.weather, .small, AnyView(WeatherNative(report: wx, size: .small, now: now, useLocation: {})))
+                                card(.weather, .medium, AnyView(WeatherNative(report: wx, size: .medium, now: now, useLocation: {})))
                                 card(.weather, .large, AnyView(WeatherNative(report: wx, size: .large, now: now)))
                                 card(.weather, .tall, AnyView(WeatherNative(report: wx, size: .tall, now: now)))
                                 card(.reminders, .small, AnyView(RemindersNative(reminders: rem, size: .small, now: now)))

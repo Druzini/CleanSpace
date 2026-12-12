@@ -160,6 +160,17 @@ final class LocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
         guard canAsk, !asked, Bundle.main.bundleURL.pathExtension == "app",
               AppEnvironment.supportDirectory == AppEnvironment.userSupportDirectory else { return }
         asked = true
+        Task {
+            // macOS puts its prompt on the Space in front once, and over a full-screen app
+            // it gets lost there for good. Wait for the desktop.
+            while FullScreenDetector.frontAppIsFullScreen() { try? await Task.sleep(for: .seconds(2)) }
+            if canAsk { prompt() }
+        }
+    }
+
+    private func prompt() {
+        Log.app.notice("location access: asking")
+        NSApp.activate(ignoringOtherApps: true)
         manager.requestWhenInUseAuthorization()
     }
     private var asked = false
@@ -167,8 +178,18 @@ final class LocationProvider: NSObject, ObservableObject, CLLocationManagerDeleg
     /// Shows macOS's location prompt (or Settings, when it was declined before).
     func requestAccess() {
         if status == .notDetermined {
-            manager.requestWhenInUseAuthorization()
-        } else if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
+            let again = asked
+            asked = true
+            prompt()
+            // Asked before and still no answer: that prompt may be lost, so Settings is the sure way.
+            if again { openSettings() }
+        } else {
+            openSettings()
+        }
+    }
+
+    private func openSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices") {
             NSWorkspace.shared.open(url)
         }
     }
@@ -425,10 +446,11 @@ struct WeatherWidget: View {
                                    retry: { Task { await loader.load(source, fahrenheit: fahrenheit) } },
                                    useLocation: { location.requestAccess() })
             case .loaded(let report) where native:
-                WeatherNative(report: report, size: widget.size.design)
+                WeatherNative(report: report, size: widget.size.design,
+                              useLocation: source == .automatic && !location.isAuthorized ? { location.requestAccess() } : nil)
             case .loaded(let report):
                 WeatherContent(report: report, size: widget.size.design, stale: loader.isStale,
-                               locationHint: source == .automatic && location.canAsk ? { location.requestAccess() } : nil)
+                               locationHint: source == .automatic && !location.isAuthorized ? { location.requestAccess() } : nil)
             }
         }
         // Reload on a new place, units or a location grant; then every 30 minutes.

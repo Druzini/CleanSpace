@@ -179,7 +179,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.dockSpace.scheduleCheck()
             self?.appMenu?.layout()
         }
-        drawer = AppDrawerController(state: state)
+        let drawer = AppDrawerController(state: state)
+        drawer.anchorY = { [weak dock] in dock?.barTop ?? 120 }
+        drawer.onVisibilityChange = { [weak dock] open in dock?.setPinnedOpen(open) }
+        self.drawer = drawer
         let picker = StylePickerController(state: state)
         picker.anchorY = { [weak dock] in dock?.barTop ?? 120 }
         picker.onVisibilityChange = { [weak dock] open in dock?.setPinnedOpen(open) }
@@ -211,6 +214,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 let r = await PhotoLibrary.shared.importFolder(folder)
                 NSLog("CleanSpace: imported wallpapers: \(r.added) added, \(r.duplicates) duplicates, \(r.failed) failed")
             }
+        }
+        // `--open-apps` opens All Apps at launch (for development and screenshots).
+        if CommandLine.arguments.contains("--open-apps") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in self?.state.openDrawer() }
         }
         // `--open-settings[=pane]` opens Settings at launch (for development and screenshots).
         if let arg = CommandLine.arguments.first(where: { $0.hasPrefix("--open-settings") }) {

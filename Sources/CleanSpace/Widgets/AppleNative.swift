@@ -10,6 +10,8 @@ struct WeatherNative: View {
     let report: WeatherReport
     let size: WidgetSize
     var now = Date()
+    /// Set while this is only the time zone's city: the way to the real place.
+    var useLocation: (() -> Void)? = nil
 
     private var condition: (symbol: String, text: String) { WeatherCode.describe(report.code, isDay: report.isDay) }
     private func deg(_ v: Double) -> String { "\(Int(v.rounded()))°" }
@@ -85,9 +87,29 @@ struct WeatherNative: View {
         HStack(spacing: 4) {
             Text(report.place).font(.system(size: 14, weight: .semibold)).lineLimit(1)
             if report.isCurrentLocation { Image(systemName: "location.fill").font(.system(size: 9)) }
+            if let useLocation {
+                ViewThatFits(in: .horizontal) {
+                    locationButton("Use My Location", useLocation)
+                    locationButton(nil, useLocation)
+                }
+            }
             Spacer(minLength: 2)
             AppLogo(brand: .weather, size: 18)
         }
+    }
+
+    private func locationButton(_ title: String?, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 3) {
+                Image(systemName: "location.slash.fill").font(.system(size: 9, weight: .bold))
+                if let title { Text(title).font(.system(size: 11, weight: .semibold)).fixedSize() }
+            }
+            .padding(.horizontal, 7).frame(height: 18)
+            .background(.white.opacity(0.22), in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("This is your time zone's city. Click to use your location.")
     }
 
     private var summary: some View {

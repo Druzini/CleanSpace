@@ -1,78 +1,28 @@
 import SwiftUI
 
-struct AppEntry: Identifiable, Hashable, Sendable {
-    let path: String
-    let name: String
-    let category: String
-    var bundleID: String? = nil
-    var id: String { path }
-}
-
-/// Every installed app, grouped by its App Store category.
+/// What the window shows; shared with the panel so Esc can go back a step.
 @MainActor
-final class AppCatalog: ObservableObject {
-    @Published private(set) var apps: [AppEntry] = []
+final class AppDrawerModel: ObservableObject {
+    @Published var query = ""
+    @Published var folder: String?
 
-    func reload() {
-        Task {
-            let found = await Task.detached(priority: .userInitiated) { AppCatalog.scan() }.value
-            apps = found
-        }
-    }
-
-    nonisolated static func scan() -> [AppEntry] {
-        let fm = FileManager.default
-        let home = fm.homeDirectoryForCurrentUser.path
-        let roots = ["/Applications", "/Applications/Utilities", "/System/Applications",
-                     "/System/Applications/Utilities", "\(home)/Applications"]
-        var seen = Set<String>()
-        var result: [AppEntry] = []
-
-        func add(_ path: String, utilityHint: Bool) {
-            guard let bundle = Bundle(path: path) else { return }
-            let key = bundle.bundleIdentifier ?? path
-            guard seen.insert(key).inserted else { return }
-            let info = bundle.infoDictionary ?? [:]
-            // Web apps installed from Chrome ("Install app") live in ~/Applications/Chrome Apps.
-            let isChromeApp = bundle.bundleIdentifier?.hasPrefix("com.google.Chrome.app.") == true
-                || path.contains("/Chrome Apps")
-            let category = isChromeApp ? "Chrome Apps"
-                : (info["LSApplicationCategoryType"] as? String).map(categoryName) ?? (utilityHint ? "Utilities" : "Other")
-            result.append(AppEntry(path: path, name: DockOrdering.displayName(path), category: category,
-                                   bundleID: bundle.bundleIdentifier))
-        }
-
-        for root in roots {
-            let items = (try? fm.contentsOfDirectory(atPath: root)) ?? []
-            for item in items where !item.hasPrefix(".") {
-                let path = "\(root)/\(item)"
-                if item.hasSuffix(".app") {
-                    add(path, utilityHint: root.hasSuffix("Utilities"))
-                } else if root == "/Applications" || root == "\(home)/Applications", item != "Utilities" {
-                    // One level of folders, e.g. /Applications/Microsoft Office/… or ~/Applications/Chrome Apps/…
-                    for sub in (try? fm.contentsOfDirectory(atPath: path)) ?? [] where sub.hasSuffix(".app") {
-                        add("\(path)/\(sub)", utilityHint: false)
-                    }
-                }
-            }
-        }
-        return result.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-    }
-
-    /// "public.app-category.developer-tools" → "Developer Tools"
-    nonisolated static func categoryName(_ type: String) -> String {
-        let raw = type.replacingOccurrences(of: "public.app-category.", with: "")
-        if raw.hasSuffix("-games") || raw == "games" { return "Games" }
-        return raw.split(separator: "-").map { $0.capitalized }.joined(separator: " ")
+    /// Esc: clears the search, then leaves the folder. False when there's nothing to leave.
+    func back() -> Bool {
+        if !query.isEmpty { query = ""; return true }
+        if folder != nil { folder = nil; return true }
+        return false
     }
 }
 
-/// Full-screen overlay listing all apps. Opens from the Dock's grid button.
+/// All apps in a small window above the Dock: recent ones, then folders. Opens from the
+/// Dock's grid button; Esc or clicking away closes it.
 @MainActor
 final class AppDrawerController {
     private let state: AppState
     private var panel: DrawerPanel?
     private var resignObserver: NSObjectProtocol?
+    var anchorY: () -> CGFloat = { 120 }
+    var onVisibilityChange: (Bool) -> Void = { _ in }
 
     init(state: AppState) {
         self.state = state
@@ -83,22 +33,29 @@ final class AppDrawerController {
     }
 
     func show() {
-        if state.catalog.apps.isEmpty { state.catalog.reload() }
-        let screen = NSScreen.screens.first?.frame ?? .zero
+        state.catalog.reload()   // new apps, and what was used last
         let panel = self.panel ?? makePanel()
         self.panel = panel
-        panel.setFrame(screen, display: false)
-        // Fresh view each time so search and scroll start clean.
-        panel.contentView = NSHostingView(rootView: AppDrawerView { [weak self] in self?.hide() }.injecting(state))
+        // Fresh view each time so it starts clean.
+        let model = AppDrawerModel()
+        panel.onCancel = { [weak self] in if !model.back() { self?.hide() } }
+        let (host, size) = StylePickerController.measured(
+            AppDrawerView(model: model) { [weak self] in self?.hide() }.injecting(state))
+        panel.contentView = host
+        if let screen = NSScreen.screens.first {
+            panel.setFrame(StylePickerController.frame(size: size, anchor: anchorY(), mouse: NSEvent.mouseLocation,
+                                                       screen: screen.frame), display: false)
+        }
+        onVisibilityChange(true)
         panel.alphaValue = 0
         panel.makeKeyAndOrderFront(nil)
-        NSAnimationContext.runAnimationGroup { $0.duration = 0.18; panel.animator().alphaValue = 1 }
+        NSAnimationContext.runAnimationGroup { $0.duration = 0.14; panel.animator().alphaValue = 1 }
     }
 
     func hide() {
         guard let panel, panel.isVisible else { return }
-        NSAnimationContext.runAnimationGroup({ $0.duration = 0.12; panel.animator().alphaValue = 0 },
-                                             completionHandler: { MainActor.assumeIsolated { panel.orderOut(nil) } })
+        panel.orderOut(nil)
+        onVisibilityChange(false)
     }
 
     private func makePanel() -> DrawerPanel {
@@ -108,8 +65,8 @@ final class AppDrawerController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.isOpaque = false
         panel.backgroundColor = .clear
+        panel.hasShadow = false
         panel.hidesOnDeactivate = false
-        panel.onCancel = { [weak self] in self?.hide() }
         resignObserver = NotificationCenter.default.addObserver(
             forName: NSWindow.didResignKeyNotification, object: panel, queue: .main
         ) { [weak self] _ in MainActor.assumeIsolated { self?.hide() } }
@@ -124,96 +81,107 @@ private final class DrawerPanel: NSPanel {
 }
 
 struct AppDrawerView: View {
+    @ObservedObject var model: AppDrawerModel
     let close: () -> Void
 
     @EnvironmentObject private var catalog: AppCatalog
     @EnvironmentObject private var dock: DockModel
-    @State private var query = ""
     @FocusState private var searchFocused: Bool
 
-    private var filtered: [AppEntry] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return catalog.apps }
-        return catalog.apps
-            .filter { $0.name.localizedCaseInsensitiveContains(q) }
-            .sorted { a, b in
-                let ap = a.name.lowercased().hasPrefix(q.lowercased()), bp = b.name.lowercased().hasPrefix(q.lowercased())
-                return ap != bp ? ap : a.name < b.name
-            }
-    }
+    static let perRow = 7, perPage = 28
+    static let width: CGFloat = 600, contentHeight: CGFloat = 372
 
-    private var sections: [(String, [AppEntry])] {
-        let grouped = Dictionary(grouping: catalog.apps, by: \.category)
-        return grouped.keys.sorted { a, b in
-            a == "Other" ? false : b == "Other" ? true : a < b
-        }.map { ($0, grouped[$0]!) }
-    }
+    private var query: String { model.query.trimmingCharacters(in: .whitespaces) }
+    private var found: [AppEntry] { AppFolders.search(catalog.apps, query) }
+    private var folders: [AppFolder] { AppFolders.make(catalog.apps) }
+    private var openFolder: AppFolder? { folders.first { $0.name == model.folder } }
 
     var body: some View {
-        ZStack {
-            VisualEffect(material: .fullScreenUI).ignoresSafeArea()
-            Color.black.opacity(0.25).ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture(perform: close)
-
-            VStack(spacing: 24) {
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    TextField("Search apps", text: $query)
-                        .textFieldStyle(.plain)
-                        .focused($searchFocused)
-                        .onSubmit { if let first = filtered.first { launch(first) } }
-                }
-                .font(.title3)
-                .padding(.horizontal, 16).padding(.vertical, 10)
-                .frame(width: 420)
-                .background(.white.opacity(0.12), in: Capsule())
-
-                ScrollView {
-                    if query.isEmpty {
-                        LazyVStack(alignment: .leading, spacing: 28) {
-                            ForEach(sections, id: \.0) { title, apps in
-                                VStack(alignment: .leading, spacing: 12) {
-                                    Text(title).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
-                                        .padding(.leading, 8)
-                                    grid(apps)
-                                }
-                            }
-                        }
-                    } else if filtered.isEmpty {
-                        Text("No apps match “\(query)”").foregroundStyle(.secondary).padding(.top, 40)
+        VStack(spacing: 12) {
+            search
+            Group {
+                if !query.isEmpty {
+                    if found.isEmpty {
+                        Text("No apps match “\(query)”").foregroundStyle(.secondary)
                     } else {
-                        grid(filtered)
+                        AppPages(apps: found) { tile($0) }.id(query)
                     }
+                } else if let folder = openFolder {
+                    AppPages(apps: folder.apps) { tile($0) }.id(folder.name)
+                } else {
+                    overview
                 }
-                .scrollIndicators(.never)
-                .frame(maxWidth: 1100)
             }
-            .padding(.top, 70)
-            .padding(.bottom, 40)
-            .padding(.horizontal, 40)
+            .frame(height: Self.contentHeight)
+            .frame(maxWidth: .infinity)
         }
+        .padding(16)
+        .frame(width: Self.width)
+        .background(VisualEffect(material: .hudWindow).clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous)))
+        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(.white.opacity(0.15)))
         .environment(\.colorScheme, .dark)
+        .fixedSize()
         .onAppear { searchFocused = true }
     }
 
-    private func grid(_ apps: [AppEntry]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 12)], spacing: 18) {
-            ForEach(apps) { app in
-                AppTile(app: app, pinned: dock.isPinned(app.path)) { launch(app) }
-                    .contextMenu {
-                        if dock.isPinned(app.path) {
-                            Button("Remove from Dock") { dock.unpin(app.path) }
-                        } else {
-                            Button("Add to Dock") { dock.pin(app.path) }
-                        }
-                        Button("Show in Finder") {
-                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)])
-                            close()
-                        }
+    private var search: some View {
+        HStack(spacing: 8) {
+            if let folder = openFolder, query.isEmpty {
+                Button { _ = model.back() } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "chevron.left").font(.system(size: 12, weight: .bold))
+                        Text(folder.name).font(.system(size: 14, weight: .semibold))
                     }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("All folders")
+                Divider().frame(height: 16)
             }
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+            TextField("Search apps", text: $model.query)
+                .textFieldStyle(.plain)
+                .focused($searchFocused)
+                .onSubmit { if !query.isEmpty, let first = found.first { launch(first) } }
         }
+        .font(.system(size: 14))
+        .padding(.horizontal, 12)
+        .frame(height: 36)
+        .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var overview: some View {
+        VStack(spacing: 0) {
+            let recent = AppFolders.recent(catalog.apps, inDock: Set(dock.pinnedItems.map(\.path)), count: Self.perRow)
+            if !recent.isEmpty {
+                HStack(spacing: 0) {
+                    ForEach(recent) { tile($0) }
+                    Spacer(minLength: 0)
+                }
+                Divider().padding(.horizontal, 8).padding(.vertical, 10)
+            }
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: AppFolders.columns), spacing: 12) {
+                ForEach(folders) { folder in
+                    FolderTile(folder: folder, open: { model.folder = folder.name }, launch: launch)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func tile(_ app: AppEntry) -> some View {
+        AppTile(app: app) { launch(app) }
+            .contextMenu {
+                if dock.isPinned(app.path) {
+                    Button("Remove from Dock") { dock.unpin(app.path) }
+                } else {
+                    Button("Add to Dock") { dock.pin(app.path) }
+                }
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: app.path)])
+                    close()
+                }
+            }
     }
 
     private func launch(_ app: AppEntry) {
@@ -222,28 +190,129 @@ struct AppDrawerView: View {
     }
 }
 
+/// Apps in whole pages, turned sideways: nothing is ever cut off mid-row.
+private struct AppPages<Tile: View>: View {
+    let apps: [AppEntry]
+    @ViewBuilder let tile: (AppEntry) -> Tile
+    @State private var page: Int? = 0
+
+    var body: some View {
+        let pages = AppFolders.pages(apps, size: AppDrawerView.perPage)
+        VStack(spacing: 0) {
+            ScrollView(.horizontal) {
+                HStack(spacing: 0) {
+                    ForEach(Array(pages.enumerated()), id: \.offset) { index, apps in
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: AppDrawerView.perRow), spacing: 0) {
+                            ForEach(apps) { tile($0) }
+                        }
+                        .frame(maxHeight: .infinity, alignment: .top)
+                        .containerRelativeFrame(.horizontal)
+                        .id(index)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $page)
+            .scrollIndicators(.never)
+            if pages.count > 1 {
+                HStack(spacing: 2) {
+                    turn("chevron.left", by: -1, count: pages.count)
+                    ForEach(pages.indices, id: \.self) { i in
+                        Button { go(i) } label: {
+                            Circle().fill(.white.opacity(i == (page ?? 0) ? 0.9 : 0.3)).frame(width: 7, height: 7)
+                                .frame(width: 16, height: 20).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Page \(i + 1)")
+                    }
+                    turn("chevron.right", by: 1, count: pages.count)
+                }
+                .frame(height: 20)
+            }
+        }
+    }
+
+    private func go(_ index: Int) { withAnimation(.snappy(duration: 0.28)) { page = index } }
+
+    private func turn(_ symbol: String, by delta: Int, count: Int) -> some View {
+        let target = (page ?? 0) + delta
+        return Button { go(target) } label: {
+            Image(systemName: symbol).font(.system(size: 11, weight: .bold))
+                .frame(width: 26, height: 20).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(target < 0 || target >= count)
+        .opacity(target < 0 || target >= count ? 0.25 : 0.8)
+        .accessibilityLabel(delta < 0 ? "Previous page" : "Next page")
+    }
+}
+
+/// A closed folder: its icons open their app; the small cluster and the rest open the folder.
+private struct FolderTile: View {
+    let folder: AppFolder
+    let open: () -> Void
+    let launch: (AppEntry) -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let front = folder.front
+        let direct = Array(front.prefix(front.count > 4 ? 3 : 4))
+        let rest = Array(front.dropFirst(direct.count).prefix(4))
+        VStack(spacing: 5) {
+            LazyVGrid(columns: Array(repeating: GridItem(.fixed(38), spacing: 4), count: 2), spacing: 4) {
+                ForEach(direct) { app in
+                    Button { launch(app) } label: { AppIcon(path: app.path, size: 38) }
+                        .buttonStyle(.plain)
+                        .help(app.name)
+                }
+                if !rest.isEmpty {
+                    LazyVGrid(columns: Array(repeating: GridItem(.fixed(17), spacing: 2), count: 2), spacing: 2) {
+                        ForEach(rest) { AppIcon(path: $0.path, size: 17) }
+                    }
+                    .frame(width: 38, height: 38)
+                }
+            }
+            .frame(width: 98, height: 98, alignment: .center)
+            .background(.white.opacity(hovering ? 0.16 : 0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            Text(folder.name).font(.system(size: 12, weight: .medium)).lineLimit(1)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
+        .accessibilityElement(children: .contain)
+        .accessibilityAction(named: "Open \(folder.name)", open)
+    }
+}
+
+private struct AppIcon: View {
+    let path: String
+    let size: CGFloat
+    var body: some View {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: path))
+            .resizable().interpolation(.high).frame(width: size, height: size)
+    }
+}
+
 private struct AppTile: View {
     let app: AppEntry
-    let pinned: Bool
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: app.path))
-                    .resizable().interpolation(.high)
-                    .frame(width: 64, height: 64)
-                    .scaleEffect(hovering ? 1.08 : 1)
-                Text(app.name)
-                    .font(.callout)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+            VStack(spacing: 4) {
+                AppIcon(path: app.path, size: 48)
+                Text(app.name).font(.system(size: 11)).lineLimit(1).truncationMode(.tail)
+                    .padding(.horizontal, 4)
             }
-            .frame(width: 104, height: 100)
-            .background(hovering ? Color.white.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 14))
+            .frame(width: 80, height: 82)
+            .background(hovering ? Color.white.opacity(0.1) : .clear, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(app.name)
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
     }
