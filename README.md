@@ -26,7 +26,7 @@ Free and open source. macOS 14 Sonoma or later, Intel and Apple Silicon.
 There is no notarized download, so building it yourself is the surest way. You need Apple's Command Line Tools (`xcode-select --install`), not the whole of Xcode.
 
 ```bash
-git clone <this repository>
+git clone https://github.com/Druzini/CleanSpace.git
 cd CleanSpace
 ARCHS="$(uname -m)" scripts/build-app.sh    # a few minutes the first time
 open build/CleanSpace.app
