@@ -28,7 +28,7 @@ There is no notarized download, so building it yourself is the surest way. You n
 ```bash
 git clone <this repository>
 cd CleanSpace
-scripts/build-app.sh
+ARCHS="$(uname -m)" scripts/build-app.sh    # a few minutes the first time
 open build/CleanSpace.app
 ```
 
@@ -51,6 +51,7 @@ defaults delete com.apple.dock autohide-delay; defaults delete com.apple.dock au
 ## Develop
 
 ```bash
+scripts/build-app.sh        # a Universal app, for Intel and Apple Silicon
 scripts/test.sh             # unit tests (Command Line Tools are enough)
 scripts/snapshot.sh         # draws every style to build/snapshots, without touching your setup
 scripts/make-dev-cert.sh    # once: a stable signature, so permissions survive rebuilds

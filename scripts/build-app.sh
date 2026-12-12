@@ -6,27 +6,28 @@
 #                                   # (Xcode › Settings › Accounts), else "CleanSpace Development"
 #                                   # (scripts/make-dev-cert.sh), otherwise ad-hoc. Apple Development
 #                                   # carries a Team ID, so Keychain approvals survive rebuilds.
+#   ARCHS="$(uname -m)" scripts/build-app.sh   # only for this Mac, twice as fast
 #   SIGN_ID="Developer ID Application: …" scripts/build-app.sh   # for distribution
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
 APP_NAME="CleanSpace"
+ARCHS="${ARCHS:-arm64 x86_64}"
 BUILD_DIR="build"
 APP="$BUILD_DIR/$APP_NAME.app"
 
-for arch in arm64 x86_64; do
+BINARIES=()
+for arch in $ARCHS; do
   echo "▸ Building $arch"
   swift build -c release --arch "$arch" --scratch-path ".build/$arch"
+  BINARIES+=(".build/$arch/$arch-apple-macosx/release/$APP_NAME")
 done
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 
-echo "▸ Creating universal binary"
-lipo -create \
-  ".build/arm64/arm64-apple-macosx/release/$APP_NAME" \
-  ".build/x86_64/x86_64-apple-macosx/release/$APP_NAME" \
-  -output "$APP/Contents/MacOS/$APP_NAME"
+echo "▸ Joining binaries"
+lipo -create "${BINARIES[@]}" -output "$APP/Contents/MacOS/$APP_NAME"
 
 cp "Sources/$APP_NAME/Resources/Info.plist" "$APP/Contents/Info.plist"
 [ -f "Assets/AppIcon.icns" ] && cp "Assets/AppIcon.icns" "$APP/Contents/Resources/"
