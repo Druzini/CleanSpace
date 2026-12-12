@@ -29,6 +29,37 @@
             </array>
         </dict>
     </array>
+    <key>CFBundleIconFile</key>
+    <string>AppIcon</string>
+    <key>UTExportedTypeDeclarations</key>
+    <array>
+        <dict>
+            <key>UTTypeIdentifier</key>
+            <string>app.cleanspace.style</string>
+            <key>UTTypeDescription</key>
+            <string>CleanSpace Style</string>
+            <key>UTTypeConformsTo</key>
+            <array><string>public.data</string></array>
+            <key>UTTypeTagSpecification</key>
+            <dict>
+                <key>public.filename-extension</key>
+                <array><string>cleanstyle</string></array>
+            </dict>
+        </dict>
+    </array>
+    <key>CFBundleDocumentTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeName</key>
+            <string>CleanSpace Style</string>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>LSHandlerRank</key>
+            <string>Owner</string>
+            <key>LSItemContentTypes</key>
+            <array><string>app.cleanspace.style</string></array>
+        </dict>
+    </array>
     <key>LSUIElement</key>
     <true/>
     <key>LSApplicationCategoryType</key>

@@ -32,6 +32,7 @@ struct StylesSettings: View {
                         .contextMenu {
                             Button("Use This Style") { state.applyStyle(style.id) }
                             Button("Duplicate") { selection = style.id; duplicateSelected() }
+                            Button("Export…") { state.exportStyle(style.id) }
                             if !style.isBuiltIn {
                                 Button("Delete", role: .destructive) { selection = style.id; deleteSelected() }
                             }
@@ -42,6 +43,7 @@ struct StylesSettings: View {
                 } footer: {
                     HStack {
                         Spacer()
+                        Button("Import Style…") { state.importStyle() }
                         Button("Duplicate Current Style") { selection = styles.activeID; duplicateSelected() }
                     }
                 }
@@ -197,6 +199,7 @@ private struct StyleEditor: View {
                             .buttonStyle(.borderedProminent)
                     }
                     Spacer()
+                    Button("Export…") { state.exportStyle(style.id) }
                     if style.isBuiltIn {
                         Button("Restore Defaults") {
                             styles.resetToPreset(style.id)

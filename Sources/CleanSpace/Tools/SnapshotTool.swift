@@ -724,8 +724,16 @@ enum SnapshotTool {
         state.home.updateScreen(size)
         let model = SetupModel()
         var ready = false
-        Task { await model.load(state); ready = true }
+        let began = Date()
+        Task {
+            // Not run from the app bundle: the starter photos come from the repo.
+            await PhotoLibrary.shared.addStarterPhotos(from: URL(fileURLWithPath: "Assets/Wallpapers"))
+            state.styles.fillPhotos(from: .shared)
+            await model.load(state)
+            ready = true
+        }
         while !ready { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+        print(String(format: "  ready in %.1f s, %d photos", Date().timeIntervalSince(began), PhotoLibrary.shared.photos.count))
         for line in model.profile?.lines ?? [] {
             print("  \(line.isOn ? "on " : "off") \(line.interest.rawValue) \(String(format: "%.2f", line.weight))  \(line.apps.joined(separator: ", "))")
         }
@@ -749,6 +757,20 @@ enum SnapshotTool {
                 let kept = Array(state.styles.styles.prefix(before.count)) == before
                     && before.map { state.home.storedLayout(for: $0.id) }.map { $0.map(\.kind) } == layouts.map { $0.map(\.kind) }
                 state.applyStyle(ids[0], animated: false)
+                // Out to a file and back in, as someone else would get it.
+                var back: String?
+                Task {
+                    if let data = try? state.styleFile(for: ids[0])?.encoded(), let file = try? StyleFile.decode(data) {
+                        print("  style file: \(data.count / 1024) KB")
+                        back = await state.add(file)
+                    } else { back = "" }
+                }
+                while back == nil { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+                let copy = state.styles.style(back ?? ""), original = state.styles.style(ids[0])
+                let round = copy?.customWallpaperPath == original?.customWallpaperPath && copy != nil
+                    && state.home.layout(for: back ?? "").map(\.rect) == state.home.layout(for: ids[0]).map(\.rect)
+                    && state.dock.apps(for: back ?? "") == state.dock.apps(for: ids[0])
+                print("\(round ? "✓" : "✗") style file came back as \(copy?.name ?? "nothing") with the same photo, widgets and Dock")
                 let same = state.home.widgets.map(\.rect) == d.widgets.map(\.rect) && state.dock.pinned == d.recipe.dock
                 print("\(kept && same ? "✓" : "✗") installed \(ids.compactMap { state.styles.style($0)?.name }) others kept: \(kept), as previewed: \(same)")
             }

@@ -4,7 +4,7 @@ import SwiftUI
 /// sidebar with the account on top and colored icons, and a detail pane that
 /// opens with the section's icon, name and a line about it.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case account, general, styles, dock, permissions, workspaces, cleanup, license, diagnostics
+    case account, general, styles, dock, permissions, workspaces, cleanup, license, diagnostics, about
     var id: String { rawValue }
 
     var title: String {
@@ -18,6 +18,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .cleanup: "Cleanup"
         case .license: "License"
         case .diagnostics: "Diagnostics"
+        case .about: "About"
         }
     }
 
@@ -32,6 +33,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .cleanup: "wand.and.stars"
         case .license: "key.fill"
         case .diagnostics: "stethoscope"
+        case .about: "info.circle.fill"
         }
     }
 
@@ -47,6 +49,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .cleanup: Color(red: 0.98, green: 0.58, blue: 0.0)
         case .license: Color(red: 0.2, green: 0.73, blue: 0.35)
         case .diagnostics: Color(red: 0.95, green: 0.26, blue: 0.27)
+        case .about: Color(white: 0.55)
         }
     }
 
@@ -61,6 +64,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .cleanup: "Tidy the Desktop and Downloads into place."
         case .license: "Your CleanSpace license."
         case .diagnostics: "Permissions, logs and a report for support."
+        case .about: "Version and credits."
         }
     }
 
@@ -76,6 +80,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .cleanup: "clean downloads desktop files"
         case .license: "license key activate"
         case .diagnostics: "logs permissions report debug"
+        case .about: "about version credits photos unsplash"
         }
     }
 }
@@ -134,7 +139,7 @@ struct SettingsView: View {
                     ForEach(panes.filter { [.workspaces, .cleanup].contains($0) }) { row($0) }
                 }
                 Section {
-                    ForEach(panes.filter { [.license, .diagnostics].contains($0) }) { row($0) }
+                    ForEach(panes.filter { [.license, .diagnostics, .about].contains($0) }) { row($0) }
                 }
             }
             .listStyle(.sidebar)
@@ -188,6 +193,7 @@ struct SettingsView: View {
         case .cleanup: CleanupSettings()
         case .license: LicenseSettings()
         case .diagnostics: DiagnosticsSettings()
+        case .about: AboutSettings()
         }
     }
 }

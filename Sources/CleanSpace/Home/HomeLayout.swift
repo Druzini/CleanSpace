@@ -583,9 +583,9 @@ final class HomeStore: ObservableObject {
     }
 
     /// A new style's widgets, made by the composer (so a new photo may move them).
-    func install(_ widgets: [WidgetInstance], for styleID: String) {
+    func install(_ widgets: [WidgetInstance], for styleID: String, composed: Bool = true) {
         layouts[styleID] = widgets
-        autoComposed.insert(styleID)
+        if composed { autoComposed.insert(styleID) }
         scheduleSave()
     }
 

@@ -207,6 +207,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if CommandLine.arguments.contains("--benchmark-styles") { StyleBenchmark.run(state) }
         // Photos imported before the analysis existed (or by an older version) get analysed once.
         Task { @MainActor in
+            await PhotoLibrary.shared.addStarterPhotos()
             try? await Task.sleep(for: .seconds(6))
             await PhotoLibrary.shared.analyzeMissing()
         }
@@ -281,15 +282,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
                                                    object: nil, queue: .main, using: follow),
         ]
-        waitingLinks.forEach(state.autoSwitch.open)
+        waitingLinks.forEach(open)
         waitingLinks = []
     }
 
-    /// `cleanspace://style/…`, opened by Shortcuts when a Focus turns on or off.
+    private func open(_ url: URL) {
+        url.isFileURL ? state.openStyleFile(url) : state.autoSwitch.open(url)
+    }
+
+    /// `cleanspace://style/…`, opened by Shortcuts when a Focus turns on or off, and style files.
     func application(_ application: NSApplication, open urls: [URL]) {
         guard state.settings.setupCompleted else { return }
         // A link that launched the app arrives before the desktop is up.
-        if launched { urls.forEach(state.autoSwitch.open) } else { waitingLinks += urls }
+        if launched { urls.forEach(open) } else { waitingLinks += urls }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

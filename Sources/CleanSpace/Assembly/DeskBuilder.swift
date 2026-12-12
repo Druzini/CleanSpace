@@ -12,6 +12,7 @@ extension AppState {
     func assemblyContext() async -> RecipeMaker.Context {
         let apps = await Task.detached(priority: .userInitiated) { UsageScan.read() }.value
         let library = PhotoLibrary.shared
+        await library.addStarterPhotos()
         let used = Set(styles.styles.compactMap(\.customWallpaperPath))
         let photos = library.photos.compactMap { photo -> PhotoChoice? in
             guard let a = library.analyses[photo.id] else { return nil }

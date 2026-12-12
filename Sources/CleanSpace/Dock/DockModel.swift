@@ -172,6 +172,11 @@ final class DockModel: ObservableObject {
         pinned = pinnedByStyle[styleID] ?? Self.initialApps(for: styleID, base: basePinned)
     }
 
+    /// The apps a style shows, also while another one is in use.
+    func apps(for styleID: String) -> [String] {
+        styleID == activeStyleID ? pinned : pinnedByStyle[styleID] ?? Self.initialApps(for: styleID, base: basePinned)
+    }
+
     /// A new style's Dock.
     func install(_ apps: [String], for styleID: String) {
         pinnedByStyle[styleID] = apps

@@ -164,7 +164,7 @@ struct SetupWizardView: View {
 
     private var welcome: some View {
         VStack(spacing: 18) {
-            Image(systemName: "sparkles.rectangle.stack").font(.system(size: 72, weight: .light)).foregroundStyle(.tint)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 128, height: 128)
             Text("A desktop built around you").font(.system(size: 34, weight: .bold))
             Text("CleanSpace looks at which apps you use and puts together a home screen, a Dock and a wallpaper that fit. You can change all of it.")
                 .font(.title3).multilineTextAlignment(.center).foregroundStyle(.secondary).frame(maxWidth: 520)
@@ -214,7 +214,7 @@ struct SetupWizardView: View {
         VStack(spacing: 14) {
             let picked = model.pickedStyle.flatMap(styles.style)
             if let picked {
-                preview(picked, home.layout(for: picked.id), DockModel.initialApps(for: picked.id, base: dock.pinned))
+                preview(picked, home.layout(for: picked.id), dock.apps(for: picked.id))
             } else if let draft = model.draft {
                 preview(draft.style, draft.widgets, draft.recipe.dock)
             }

@@ -52,6 +52,20 @@ final class PhotoLibrary: ObservableObject {
     func previewURL(of photo: LibraryPhoto) -> URL { previewsFolder.appendingPathComponent(photo.id + ".jpg") }
     func photo(atPath path: String) -> LibraryPhoto? { photos.first { url(of: $0).path == path } }
 
+    /// The photos that come with the app, in its bundle.
+    nonisolated static var starterFolder: URL? { Bundle.main.resourceURL?.appendingPathComponent("Wallpapers", isDirectory: true) }
+    private var starter: Task<Void, Never>?
+
+    /// First launch: the app's own photos go into the library. Once there is a library, even
+    /// an emptied one, it's the user's. Callers share one run and can wait for it.
+    func addStarterPhotos(from folder: URL? = starterFolder) async {
+        if starter == nil {
+            guard let folder, !FileManager.default.fileExists(atPath: indexURL.path) else { return }
+            starter = Task { await importFolder(folder) }
+        }
+        await starter?.value
+    }
+
     struct ImportResult: Equatable {
         var added = 0
         var duplicates = 0
